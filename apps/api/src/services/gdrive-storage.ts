@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 export interface GDrivePublicUrls {
   webViewLink: string;
@@ -101,6 +102,7 @@ export function buildDrivePublicUrls(fileId: string): GDrivePublicUrls {
 
 function loadMirrorsManifest(): GDriveMirrorsManifest | null {
   const candidates = [
+    path.join(path.dirname(fileURLToPath(import.meta.url)), 'gdrive-mirrors.json'),
     path.resolve(process.cwd(), 'apps/panel/public/installers/gdrive-mirrors.json'),
     path.resolve(process.cwd(), 'apps/panel/src/features/setup/gdrive-mirrors.json'),
     path.resolve(process.cwd(), 'public/installers/gdrive-mirrors.json'),

@@ -1,0 +1,88 @@
+{
+  "schemaVersion": 1,
+  "updatedAt": "2026-11-29T23:55:44.245Z",
+  "provider": "google-drive-mcp",
+  "rootFolderId": "1gpE8b_eo2nlhEptlaOVAhG8jfCwoHyLa",
+  "rootFolderUrl": "https://drive.google.com/drive/folders/1gpE8b_eo2nlhEptlaOVAhG8jfCwoHyLa",
+  "publicInstallersFolderId": "1EOU4RdXDjSuxXLp6wx0Tt1DpJT6w1_aa",
+  "publicInstallersFolderUrl": "https://drive.google.com/drive/folders/1EOU4RdXDjSuxXLp6wx0Tt1DpJT6w1_aa",
+  "folders": {
+    "root": "1gpE8b_eo2nlhEptlaOVAhG8jfCwoHyLa",
+    "installersPublicRoot": "1zQ9qRl4aRmWuqn-d8QvPC1q5wFEKKoK4",
+    "versionRoot": "1EOU4RdXDjSuxXLp6wx0Tt1DpJT6w1_aa",
+    "x64": "18tPGp9Hko3W0xF2jNxtNFSJcg8_KvWo8",
+    "win7": "12kcpEd4Jtly74q9Mv4G_BJa7h0ndAZAp",
+    "x86": "1gHz9gs8VPIeGjULx_H9Qe31XQYKpC-OX",
+    "setupLite": "1EapxG0fUBgSlZXgWhGzvuM_LcnKRI49p",
+    "customPackages": "11HhBhFdZ1n5syRZa9Agi8PHhJ7L34UNe",
+    "backups": "1ylRdMTtErr0wpZq4nk6aK0HT2KrDhNaR",
+    "logs": "1vjlFgHvLvF--lTqhHc2Gn96SC4PfEiaj"
+  },
+  "installers": {
+    "x64": {
+      "arch": "x64",
+      "label": "Windows 10 / 11 (64 bits)",
+      "version": "1.4.1",
+      "fileName": "xpoint-complete-1.4.1.exe",
+      "public": true,
+      "fileId": "1Cii55A4TFwOO0euWQCYatPXYTlmbiyNS",
+      "bytes": 32307600,
+      "sha256": "17a15d0e12b5826afc6dff0917e392208183f346751635a7352c9fa1bc8dddba",
+      "webViewLink": "https://drive.google.com/file/d/1Cii55A4TFwOO0euWQCYatPXYTlmbiyNS/view?usp=sharing",
+      "webContentLink": "https://drive.google.com/uc?export=download&id=1Cii55A4TFwOO0euWQCYatPXYTlmbiyNS",
+      "directDownloadUrl": "https://drive.usercontent.google.com/download?id=1Cii55A4TFwOO0euWQCYatPXYTlmbiyNS&export=download&confirm=t"
+    },
+    "win7": {
+      "arch": "win7",
+      "label": "Windows 7 SP1 (32 e 64 bits)",
+      "version": "1.4.1",
+      "fileName": "xpoint-complete-1.4.1-win7.exe",
+      "public": true,
+      "fileId": "13vO65K6HJm4Xd9WrsgWXKTimUOGuxjfA",
+      "bytes": 19476368,
+      "sha256": "5b2fab42445973b711ce1318a8623e0da4ed0401922e53595c415521b154ba12",
+      "webViewLink": "https://drive.google.com/file/d/13vO65K6HJm4Xd9WrsgWXKTimUOGuxjfA/view?usp=sharing",
+      "webContentLink": "https://drive.google.com/uc?export=download&id=13vO65K6HJm4Xd9WrsgWXKTimUOGuxjfA",
+      "directDownloadUrl": "https://drive.usercontent.google.com/download?id=13vO65K6HJm4Xd9WrsgWXKTimUOGuxjfA&export=download&confirm=t"
+    },
+    "x86": {
+      "arch": "x86",
+      "label": "Windows 8 / 8.1 / 10 (32 bits x86)",
+      "version": "1.4.1",
+      "fileName": "xpoint-complete-1.4.1-x86.exe",
+      "public": true,
+      "fileId": "1p4fSU9QsU6UFpUEzMFnwDjFfDr2VpbJz",
+      "bytes": 19476368,
+      "sha256": "5b2fab42445973b711ce1318a8623e0da4ed0401922e53595c415521b154ba12",
+      "webViewLink": "https://drive.google.com/file/d/1p4fSU9QsU6UFpUEzMFnwDjFfDr2VpbJz/view?usp=sharing",
+      "webContentLink": "https://drive.google.com/uc?export=download&id=1p4fSU9QsU6UFpUEzMFnwDjFfDr2VpbJz",
+      "directDownloadUrl": "https://drive.usercontent.google.com/download?id=1p4fSU9QsU6UFpUEzMFnwDjFfDr2VpbJz&export=download&confirm=t"
+    }
+  },
+  "liteInstallers": {
+    "x64": {
+      "fileId": "1S1E1oUtI2f2tlEVqfUSJgpTWirU0ZrEg",
+      "bytes": 7835136,
+      "sha256": "02ab5ceafd5d816135325b972b1d5ed2f079d655c2847ca5c8d3ad5df5ef2b46",
+      "webViewLink": "https://drive.google.com/file/d/1S1E1oUtI2f2tlEVqfUSJgpTWirU0ZrEg/view?usp=sharing",
+      "webContentLink": "https://drive.google.com/uc?export=download&id=1S1E1oUtI2f2tlEVqfUSJgpTWirU0ZrEg",
+      "directDownloadUrl": "https://drive.usercontent.google.com/download?id=1S1E1oUtI2f2tlEVqfUSJgpTWirU0ZrEg&export=download&confirm=t"
+    },
+    "win7": {
+      "fileId": "1YYle3990PcIAfJWm-5uCbW0MH4d9vgEe",
+      "bytes": 7524864,
+      "sha256": "e53beaf3138409eba7d9cad8b5519c1d95cfaa8c6db3290227ebe3bd4cac25ac",
+      "webViewLink": "https://drive.google.com/file/d/1YYle3990PcIAfJWm-5uCbW0MH4d9vgEe/view?usp=sharing",
+      "webContentLink": "https://drive.google.com/uc?export=download&id=1YYle3990PcIAfJWm-5uCbW0MH4d9vgEe",
+      "directDownloadUrl": "https://drive.usercontent.google.com/download?id=1YYle3990PcIAfJWm-5uCbW0MH4d9vgEe&export=download&confirm=t"
+    },
+    "x86": {
+      "fileId": "1AGWvy8Phk218gUWgLRyUjIpUhveznlOh",
+      "bytes": 7524864,
+      "sha256": "e53beaf3138409eba7d9cad8b5519c1d95cfaa8c6db3290227ebe3bd4cac25ac",
+      "webViewLink": "https://drive.google.com/file/d/1AGWvy8Phk218gUWgLRyUjIpUhveznlOh/view?usp=sharing",
+      "webContentLink": "https://drive.google.com/uc?export=download&id=1AGWvy8Phk218gUWgLRyUjIpUhveznlOh",
+      "directDownloadUrl": "https://drive.usercontent.google.com/download?id=1AGWvy8Phk218gUWgLRyUjIpUhveznlOh&export=download&confirm=t"
+    }
+  }
+}
