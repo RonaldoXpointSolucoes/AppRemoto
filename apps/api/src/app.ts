@@ -11,6 +11,7 @@ import { registerGenericInstallerRoutes } from './routes/generic-installers.ts';
 import { registerCnpjNamingRoutes } from './routes/cnpj-naming.ts';
 import { registerTechnicianManagementRoutes } from './routes/technician-management.ts';
 import { registerDiagnosticsRoutes } from './routes/diagnostics.ts';
+import { registerGDriveRoutes } from './routes/gdrive.ts';
 
 export function buildApp(options: FastifyServerOptions = {}, services?: TechnicianServices,
   allowedOrigins?: string[]): FastifyInstance {
@@ -60,6 +61,7 @@ export function buildApp(options: FastifyServerOptions = {}, services?: Technici
     if (services.cnpjNaming) registerCnpjNamingRoutes(app, services.cnpjNaming, authenticate);
     if (services.technicianManagement) registerTechnicianManagementRoutes(app, services.technicianManagement, authenticate);
     if (services.systemDiagnostics) registerDiagnosticsRoutes(app, authenticate, services.systemDiagnostics);
+    if (services.gdriveStorage) registerGDriveRoutes(app, authenticate, services.gdriveStorage, services.systemDiagnostics);
     registerMeRoute(app, authenticate);
     registerOrganizationsRoute(app, authenticate);
     if (services.devices && services.cursorSecret) {

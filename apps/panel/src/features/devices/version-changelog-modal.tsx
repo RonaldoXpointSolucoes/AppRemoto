@@ -32,12 +32,39 @@ export interface ReleaseVersion {
 
 export const PLATFORM_RELEASES: ReleaseVersion[] = [
   {
+    version: 'v1.8.8',
+    date: 'Novembro 2026',
+    title: 'Correção Definitiva de Downloads, MCP Exclusivo do Google Drive (gdrive-xpoint) & Links Públicos',
+    highlight:
+      'Eliminação definitiva do travamento "Preparando…" ao baixar o instalador completo (progresso em tempo real, URL Blob segura por 60s, anexo no DOM e fallback Stream HTTP), além da integração estruturada com Google Drive por pastas e MCP exclusivo com geração de links públicos.',
+    isCurrent: true,
+    items: [
+      {
+        title: 'Correção Definitiva do Download "Preparando…" & Download Direto (Stream)',
+        description:
+          'O botão "Baixar instalador completo" agora exibe progresso em tempo real (% e MB baixados), mantém o objeto Blob seguro no DOM por 60s sem interrupções prematuras, e oferece o botão "Baixar direto (Stream)" via /api/installer/download 100% hospedado no Coolify (sem dependência da Vercel).',
+        tag: 'Performance',
+      },
+      {
+        title: 'MCP Exclusivo do Google Drive (gdrive-xpoint) & Pastas Estruturadas',
+        description:
+          'Servidor MCP dedicado para o AppRemoto com upload resumable de executáveis, criação automática de pastas (01-Instaladores-Publicos, 03-Backups-Diagnosticos), publicação pública controlada (anyone: reader) e sincronização de espelhos públicos.',
+        tag: 'Novo',
+      },
+      {
+        title: 'Correção do Certificado TLS Appwrite & Fallback Automático via Google Drive',
+        description:
+          'Padronização de NEXT_PUBLIC_APPWRITE_ENDPOINT para https://appwrite.xpointsolucoes.com.br/v1 (certificado válido) e suporte a download fallback SHA-256 verificado via Google Drive no painel e na rota de download.',
+        tag: 'Segurança',
+      },
+    ],
+  },
+  {
     version: 'v1.8.7',
     date: 'Novembro 2026',
     title: 'Motor de Auto-Cura (Self-Healing Engine), Diagnóstico de Causa-Raiz em Tempo Real e Resiliência Multi-Camadas',
     highlight:
       'Implementação de inteligência de erros com diagnóstico automático de causa-raiz, coletor TTL de caches em memória, fallback automático de leitura do Appwrite, proteção global contra ChunkLoadError pós-deploy e reconciliação completa sob demanda no Antigravity Cockpit.',
-    isCurrent: true,
     items: [
       {
         title: 'Motor de Auto-Cura Backend & Fallback Resiliente de Listagem (/v1/diagnostics/*)',

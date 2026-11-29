@@ -31,6 +31,7 @@ import { createOperatorSetupService } from '../services/operator-setup.ts';
 import { createSetupReceiptRepository, type SetupReceiptRepository } from '../repositories/operator-setup.ts';
 import { createGenericInstallerRepository } from '../repositories/generic-installers.ts';
 import { createGenericInstallerService } from '../services/generic-installers.ts';
+import { createGDriveStorageService } from '../services/gdrive-storage.ts';
 import { createCnpjNamingRepository } from '../repositories/cnpj-naming.ts';
 import { createCnpjNamingService } from '../services/cnpj-naming.ts';
 import {
@@ -1154,11 +1155,14 @@ export function createAppwriteServices(config: ApiConfig): TechnicianServices {
     audit: auditRepository,
   });
 
+  const gdriveStorage = createGDriveStorageService();
+
   return {
     genericInstallers,
     cnpjNaming,
     technicianManagement,
     systemDiagnostics,
+    gdriveStorage,
     projectId: config.appwriteProjectId,
     jwtVerifier: {
       async verify(jwt) {

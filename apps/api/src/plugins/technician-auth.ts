@@ -10,6 +10,7 @@ import type { GenericInstallerService } from '../services/generic-installers.ts'
 import type { CnpjNamingService } from '../services/cnpj-naming.ts';
 import type { TechnicianManagementService } from '../services/technician-management.ts';
 import type { SystemDiagnosticsService } from '../services/system-diagnostics.ts';
+import type { GDriveStorageService } from '../services/gdrive-storage.ts';
 
 export interface JwtVerifier {
   verify(jwt: string): Promise<{ userId: string } | null>;
@@ -30,6 +31,7 @@ export interface TechnicianServices {
   cnpjNaming?: CnpjNamingService;
   technicianManagement?: TechnicianManagementService;
   systemDiagnostics?: SystemDiagnosticsService;
+  gdriveStorage?: GDriveStorageService;
 }
 
 export interface OrganizationAuthorization {

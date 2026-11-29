@@ -4,13 +4,22 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { Check, CheckCircle2, Copy, Cpu, Download, HardDrive, LoaderCircle, Monitor, ShieldCheck, Sparkles } from 'lucide-react';
+import { Check, CheckCircle2, Cloud, Copy, Cpu, Download, ExternalLink, FolderTree, Globe, HardDrive, LoaderCircle, Monitor, ShieldCheck, Sparkles, Zap } from 'lucide-react';
 import type { GenericInstallerPackage, GenericInstallerView } from '@appremoto/contracts';
-import { ApiClientError, createApiClient, type TechnicianView } from '../../lib/api';
+import { ApiClientError, createApiClient, type GDriveStatusResponse, type TechnicianView } from '../../lib/api';
 import { createAppwriteSessionClient } from '../../lib/appwrite';
 import { getPublicConfig } from '../../lib/config';
 import { expireSession, onSessionClear, sessionEpoch } from '../auth/session-cache';
-import { createGenericInstallerPackage, downloadGenericInstaller, loadCompleteInstallerArtifact, type InstallerArch } from './generic-installer-package';
+import {
+  createGenericInstallerPackage,
+  downloadGenericInstaller,
+  encodeGenericInstallerDownloadUrl,
+  loadCompleteInstallerArtifact,
+  subscribeInstallerLoadProgress,
+  triggerDirectServerDownload,
+  type InstallerArch,
+  type InstallerLoadProgress,
+} from './generic-installer-package';
 
 export interface GenericInstallerService {
   getMe(): Promise<TechnicianView>;
@@ -19,17 +28,36 @@ export interface GenericInstallerService {
   getGenericInstallerPackage(installerId: string): Promise<{ package: GenericInstallerPackage }>;
   revokeGenericInstaller(installerId: string): Promise<{ revoked: boolean }>;
   expireSession(): Promise<void>;
+  getGDriveStatus?(): Promise<GDriveStatusResponse>;
+  ensureGDriveFolders?(): Promise<{ ok: boolean; folders: Record<string, string>; links: { rootFolderUrl: string; publicInstallersFolderUrl: string } }>;
+  backupToGDrive?(): Promise<{ fileId: string; name: string; folderId: string; webViewLink: string }>;
 }
+
 function createService(): GenericInstallerService {
   const config = getPublicConfig();
   const { account, getJwt } = createAppwriteSessionClient(config);
   return { ...createApiClient({ baseUrl: config.apiBaseUrl, getJwt }), expireSession: async () => { await account.deleteSession('current'); } };
 }
+
+function formatProgressLabel(progress: InstallerLoadProgress | null, fallback: string): string {
+  if (!progress) return fallback;
+  if (progress.phase === 'verifying') return 'Verificando SHA-256…';
+  if (progress.phase === 'fallback-drive') {
+    return progress.percent > 0 ? `Via Google Drive ${progress.percent}%…` : 'Buscando no Google Drive…';
+  }
+  if (progress.totalBytes > 0 && progress.percent > 0) {
+    const loadedMb = (progress.loadedBytes / (1024 * 1024)).toFixed(1).replace('.', ',');
+    return `Baixando ${progress.percent}% (${loadedMb} MB)…`;
+  }
+  return fallback;
+}
+
 export function GenericSetup() {
   const service = useMemo(createService, []);
   const router = useRouter();
   return <GenericInstallerDownload service={service} onSessionExpired={() => router.replace('/login')} />;
 }
+
 export function GenericInstallerDownload({ service, onSessionExpired }: { service: GenericInstallerService; onSessionExpired(): void }) {
   const client = useQueryClient();
   const [epoch] = useState(() => sessionEpoch(client));
@@ -41,12 +69,17 @@ export function GenericInstallerDownload({ service, onSessionExpired }: { servic
   const [sessionCleared, setSessionCleared] = useState(false);
   const [busy, setBusy] = useState(false);
   const [busyArch, setBusyArch] = useState<InstallerArch | null>(null);
+  const [loadProgress, setLoadProgress] = useState<InstallerLoadProgress | null>(null);
   const [installers, setInstallers] = useState<GenericInstallerView[]>([]);
   const [selected, setSelected] = useState('');
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   const [revision, setRevision] = useState(0);
   const [copiedArch, setCopiedArch] = useState<InstallerArch | null>(null);
+  const [gdriveStatus, setGdriveStatus] = useState<GDriveStatusResponse | null>(null);
+  const [gdriveBusy, setGdriveBusy] = useState(false);
+  const [gdriveMessage, setGdriveMessage] = useState('');
+
   const current = () => active.current && sessionEpoch(client) === epoch;
   async function terminal(failure: unknown) {
     if (!(failure instanceof ApiClientError && failure.status === 401)) return false;
@@ -60,13 +93,23 @@ export function GenericInstallerDownload({ service, onSessionExpired }: { servic
   }
   useEffect(() => {
     active.current = true;
+    const unsubscribeProgress = subscribeInstallerLoadProgress?.((progress) => {
+      if (active.current) setLoadProgress(progress);
+    });
     const unsubscribe = onSessionClear(client, () => {
       active.current = false; releaseDownload.current?.(); releaseDownload.current = undefined;
       setSessionCleared(true);
-      setInstallers([]); setSelected(''); setAdmin(false); setReady(false); setMessage(''); setError(''); setBusy(false); setBusyArch(null);
+      setInstallers([]); setSelected(''); setAdmin(false); setReady(false); setMessage(''); setError(''); setBusy(false); setBusyArch(null); setLoadProgress(null); setGdriveStatus(null);
     });
-    return () => { active.current = false; unsubscribe(); releaseDownload.current?.(); releaseDownload.current = undefined; };
+    return () => {
+      active.current = false;
+      unsubscribe();
+      unsubscribeProgress?.();
+      releaseDownload.current?.();
+      releaseDownload.current = undefined;
+    };
   }, [client]);
+
   useEffect(() => {
     let cancelled = false;
     setLoading(true); setReady(false); setError('');
@@ -77,15 +120,29 @@ export function GenericInstallerDownload({ service, onSessionExpired }: { servic
         setAdmin(me.globalRole === 'super_admin');
         const result = await service.getGenericInstallers();
         if (!cancelled && current()) acceptList(result.installers);
+        if (service.getGDriveStatus) {
+          service.getGDriveStatus().then((status) => {
+            if (!cancelled && current()) setGdriveStatus(status);
+          }).catch(() => undefined);
+        }
       } catch (failure) {
         if (!cancelled && current() && !await terminal(failure)) setError('Não foi possível consultar os instaladores. Tente novamente.');
       } finally { if (!cancelled && current()) setLoading(false); }
     })();
     return () => { cancelled = true; };
   }, [service, revision, epoch]);
+
+  async function issueOrReusePackage() {
+    const existing = installers.find((item) => item.id === selected && item.active && !item.revokedAt);
+    const result: { package: GenericInstallerPackage; installer?: GenericInstallerView } = existing
+      ? await service.getGenericInstallerPackage(existing.id)
+      : await service.createGenericInstaller('Instalador geral XPoint');
+    return result;
+  }
+
   async function download(arch: InstallerArch = 'x64') {
     if (!current() || !ready || lock.current) return;
-    lock.current = true; setBusy(true); setBusyArch(arch); setError(''); setMessage('');
+    lock.current = true; setBusy(true); setBusyArch(arch); setLoadProgress(null); setError(''); setMessage('');
     try {
       // Verify the bundled executable before asking the API for an enrollment capability.
       const base =
@@ -95,8 +152,7 @@ export function GenericInstallerDownload({ service, onSessionExpired }: { servic
             ? await loadCompleteInstallerArtifact(fetch, 'win7')
             : await loadCompleteInstallerArtifact();
       if (!current()) return;
-      const existing = installers.find((item) => item.id === selected && item.active && !item.revokedAt);
-      const result: { package: GenericInstallerPackage; installer?: GenericInstallerView } = existing ? await service.getGenericInstallerPackage(existing.id) : await service.createGenericInstaller('Instalador geral XPoint');
+      const result = await issueOrReusePackage();
       try {
         if (!current()) return;
         const blob = createGenericInstallerPackage(base, result.package);
@@ -120,20 +176,51 @@ export function GenericInstallerDownload({ service, onSessionExpired }: { servic
       if (!current() || await terminal(failure)) return;
       setError(failure instanceof ApiClientError && failure.code === 'PASSWORD_NOT_CONFIGURED'
         ? 'A senha padrão ainda não está configurada no serviço. Solicite a configuração ao administrador.'
-        : 'Não foi possível preparar o instalador. Confira a conexão e tente novamente.');
+        : 'Não foi possível preparar o instalador no navegador. Use o botão "Baixar direto (Stream)" ou "Copiar link de download".');
       // A response may be lost after issuance. Refresh metadata before offering another issue.
       try { const fresh = await service.getGenericInstallers(); if (current()) acceptList(fresh.installers); }
       catch (next) { if (current() && !await terminal(next)) setReady(false); }
-    } finally { lock.current = false; if (current()) { setBusy(false); setBusyArch(null); } }
+    } finally { lock.current = false; if (current()) { setBusy(false); setBusyArch(null); setLoadProgress(null); } }
   }
+
+  async function directStreamDownload(arch: InstallerArch = 'x64') {
+    if (!current() || !ready || lock.current) return;
+    lock.current = true; setBusy(true); setBusyArch(arch); setLoadProgress(null); setError(''); setMessage('');
+    try {
+      const result = await issueOrReusePackage();
+      try {
+        if (!current()) return;
+        const downloadUrl = encodeGenericInstallerDownloadUrl(result.package, arch);
+        triggerDirectServerDownload(downloadUrl, arch);
+        if (result.installer) acceptList([result.installer, ...installers]);
+        setMessage(
+          arch === 'x86'
+            ? 'Download direto 32 bits iniciado pelo navegador!'
+            : arch === 'win7'
+              ? 'Download direto Windows 7 iniciado pelo navegador!'
+              : 'Download direto do instalador completo iniciado pelo navegador!'
+        );
+      } finally {
+        result.package.installerToken = '';
+      }
+    } catch (failure) {
+      if (!current() || await terminal(failure)) return;
+      setError(
+        failure instanceof ApiClientError && failure.code === 'PASSWORD_NOT_CONFIGURED'
+          ? 'A senha padrão ainda não está configurada no serviço. Solicite a configuração ao administrador.'
+          : 'Não foi possível iniciar o download direto. Confira a conexão e tente novamente.'
+      );
+    } finally {
+      lock.current = false;
+      if (current()) { setBusy(false); setBusyArch(null); setLoadProgress(null); }
+    }
+  }
+
   async function copyDownloadLink(arch: InstallerArch = 'x64') {
     if (!current() || !ready || lock.current) return;
     lock.current = true; setBusy(true); setBusyArch(arch); setError(''); setMessage('');
     try {
-      const existing = installers.find((item) => item.id === selected && item.active && !item.revokedAt);
-      const result: { package: GenericInstallerPackage; installer?: GenericInstallerView } = existing
-        ? await service.getGenericInstallerPackage(existing.id)
-        : await service.createGenericInstaller('Instalador geral XPoint');
+      const result = await issueOrReusePackage();
       try {
         if (!current()) return;
         const jsonPayload = JSON.stringify({
@@ -189,6 +276,7 @@ export function GenericInstallerDownload({ service, onSessionExpired }: { servic
       if (current()) { setBusy(false); setBusyArch(null); }
     }
   }
+
   async function revoke(installer: GenericInstallerView) {
     if (!current() || !admin || lock.current || !installer.active) return;
     lock.current = true; setBusy(true); setError(''); setMessage('');
@@ -202,10 +290,47 @@ export function GenericInstallerDownload({ service, onSessionExpired }: { servic
       if (current() && !await terminal(failure)) { setReady(false); setError('Não foi possível confirmar a revogação. Atualize as autorizações antes de tentar novamente.'); }
     } finally { lock.current = false; if (current()) setBusy(false); }
   }
+
+  async function handleEnsureDriveFolders() {
+    if (!service.ensureGDriveFolders || gdriveBusy) return;
+    setGdriveBusy(true); setGdriveMessage('');
+    try {
+      await service.ensureGDriveFolders();
+      if (service.getGDriveStatus) {
+        const refreshed = await service.getGDriveStatus();
+        if (current()) setGdriveStatus(refreshed);
+      }
+      if (current()) setGdriveMessage('Estrutura de pastas verificada no Google Drive com sucesso!');
+    } catch {
+      if (current()) setGdriveMessage('Não foi possível validar as pastas no Google Drive no momento.');
+    } finally {
+      if (current()) setGdriveBusy(false);
+    }
+  }
+
+  async function handleBackupToDrive() {
+    if (!service.backupToGDrive || gdriveBusy) return;
+    setGdriveBusy(true); setGdriveMessage('');
+    try {
+      const uploaded = await service.backupToGDrive();
+      if (service.getGDriveStatus) {
+        const refreshed = await service.getGDriveStatus();
+        if (current()) setGdriveStatus(refreshed);
+      }
+      if (current()) setGdriveMessage(`Backup ${uploaded.name} salvo no Google Drive (03-Backups-Diagnosticos)!`);
+    } catch {
+      if (current()) setGdriveMessage('Falha ao salvar backup no Google Drive.');
+    } finally {
+      if (current()) setGdriveBusy(false);
+    }
+  }
+
   const available = installers.filter((item) => item.active && !item.revokedAt);
+  const mirrorEntries = Object.values(gdriveStatus?.mirrors?.installers ?? {});
+
   return <section className="automatic-setup" aria-labelledby="generic-setup-title">
     <div className="setup-introduction">
-      <p className="eyebrow">Instalador completo 1.4.1 · Windows 10/11 (64 e 32 bits) & Windows 7 · UI Enterprise Segura</p>
+      <p className="eyebrow">Instalador completo 1.4.1 · Windows 10/11 (64 e 32 bits) & Windows 7 · Hospedagem 100% Coolify & Google Drive</p>
       <h1 id="generic-setup-title">Um instalador para todos os computadores.</h1>
       <p>Baixe uma vez e use o mesmo arquivo nos computadores dos clientes. Se o RustDesk já estiver instalado, ele aplica os padrões da XPoint. Se não estiver, instala tudo com interface moderna de alta confiança, lê automaticamente os dados do <code>C:\DataDivas\config.ini</code> e sugere a função e numeração sequencial por CNPJ sem alterar o nome do computador no Windows.</p>
     </div>
@@ -218,7 +343,7 @@ export function GenericInstallerDownload({ service, onSessionExpired }: { servic
       <div className="installer-options-section">
         <div className="installer-options-header">
           <h2 className="installer-options-title">Opções de Download por Sistema Operacional</h2>
-          <span className="installer-version-pill">EXE v1.4.1 · Atualizado em 06/11/2026</span>
+          <span className="installer-version-pill">EXE v1.4.1 · Coolify Direct + Google Drive</span>
         </div>
         <ul className="installer-options-list" aria-label="Lista de instaladores disponíveis">
           <li className="installer-option-card installer-option-recommended">
@@ -238,8 +363,12 @@ export function GenericInstallerDownload({ service, onSessionExpired }: { servic
             </div>
             <div className="installer-option-actions">
               <button type="button" className="primary-button guide-link" disabled={busy || !ready} onClick={() => void download('x64')}>
-                {busy && busyArch === 'x64' ? <LoaderCircle aria-hidden="true" size={18} /> : <Download aria-hidden="true" size={18} />}
-                {busy && busyArch === 'x64' ? 'Preparando…' : 'Baixar instalador completo'}
+                {busy && busyArch === 'x64' ? <LoaderCircle aria-hidden="true" size={18} className="animate-spin" /> : <Download aria-hidden="true" size={18} />}
+                {busy && busyArch === 'x64' ? formatProgressLabel(loadProgress, 'Preparando…') : 'Baixar instalador completo'}
+              </button>
+              <button type="button" className="command-button guide-link" disabled={busy || !ready} onClick={() => void directStreamDownload('x64')} title="Baixa diretamente pelo gerenciador do navegador sem aguardar montagem em memória">
+                <Zap aria-hidden="true" size={16} />
+                Baixar direto (Stream)
               </button>
               <button type="button" className="command-button guide-link" disabled={busy || !ready} onClick={() => void copyDownloadLink('x64')} title="Copia o link direto de download do instalador completo 64 bits para enviar ao cliente">
                 {copiedArch === 'x64' ? <Check aria-hidden="true" size={18} className="text-emerald-400" /> : <Copy aria-hidden="true" size={18} />}
@@ -265,8 +394,8 @@ export function GenericInstallerDownload({ service, onSessionExpired }: { servic
             </div>
             <div className="installer-option-actions">
               <button type="button" className="command-button installer-btn-win7 guide-link" disabled={busy || !ready} onClick={() => void download('win7')} title="Baixa o instalador exclusivo para computadores com Windows 7 (32 e 64 bits)">
-                {busy && busyArch === 'win7' ? <LoaderCircle aria-hidden="true" size={18} /> : <Download aria-hidden="true" size={18} />}
-                {busy && busyArch === 'win7' ? 'Preparando Windows 7…' : 'Baixar instalador Windows 7'}
+                {busy && busyArch === 'win7' ? <LoaderCircle aria-hidden="true" size={18} className="animate-spin" /> : <Download aria-hidden="true" size={18} />}
+                {busy && busyArch === 'win7' ? formatProgressLabel(loadProgress, 'Preparando Windows 7…') : 'Baixar instalador Windows 7'}
               </button>
               <button type="button" className="command-button guide-link" disabled={busy || !ready} onClick={() => void copyDownloadLink('win7')} title="Copia o link direto do instalador para Windows 7 (32 e 64 bits)">
                 {copiedArch === 'win7' ? <Check aria-hidden="true" size={18} className="text-emerald-400" /> : <Copy aria-hidden="true" size={18} />}
@@ -292,8 +421,8 @@ export function GenericInstallerDownload({ service, onSessionExpired }: { servic
             </div>
             <div className="installer-option-actions">
               <button type="button" className="command-button installer-btn-x86 guide-link" disabled={busy || !ready} onClick={() => void download('x86')} title="Baixa o instalador exclusivo para computadores Windows 32 bits (x86)">
-                {busy && busyArch === 'x86' ? <LoaderCircle aria-hidden="true" size={18} /> : <Download aria-hidden="true" size={18} />}
-                {busy && busyArch === 'x86' ? 'Preparando 32 bits…' : 'Baixar instalador 32 bits'}
+                {busy && busyArch === 'x86' ? <LoaderCircle aria-hidden="true" size={18} className="animate-spin" /> : <Download aria-hidden="true" size={18} />}
+                {busy && busyArch === 'x86' ? formatProgressLabel(loadProgress, 'Preparando 32 bits…') : 'Baixar instalador 32 bits'}
               </button>
               <button type="button" className="command-button guide-link" disabled={busy || !ready} onClick={() => void copyDownloadLink('x86')} title="Copia o link direto do instalador 32 bits (x86) para enviar ao cliente">
                 {copiedArch === 'x86' ? <Check aria-hidden="true" size={18} className="text-emerald-400" /> : <Copy aria-hidden="true" size={18} />}
@@ -308,12 +437,12 @@ export function GenericInstallerDownload({ service, onSessionExpired }: { servic
         <div className="installer-release-card">
           <div className="installer-release-card-header">
             <HardDrive aria-hidden="true" size={16} className="text-emerald-400" />
-            <strong>Dados do Último Update</strong>
+            <strong>Dados do Último Update & Armazenamento</strong>
           </div>
           <ul className="installer-meta-list">
             <li><span>Versão do Instalador (EXE):</span> <strong>v1.4.1 (Build Produção)</strong></li>
-            <li><span>Versão da Plataforma:</span> <strong>v1.8.7</strong></li>
-            <li><span>Data da Última Atualização:</span> <strong>06/11/2026</strong></li>
+            <li><span>Versão da Plataforma:</span> <strong>v1.8.8</strong></li>
+            <li><span>Infraestrutura de Download:</span> <strong>Coolify Direct + Espelho Google Drive (Sem Vercel)</strong></li>
             <li><span>Motor RustDesk Embutido:</span> <strong>v1.4.9 (Servidor XPoint Pré-configurado)</strong></li>
             <li><span>Arquiteturas Homologadas:</span> <strong>Win 10/11 (x64), Win 7 (32/64 bits) e PC 32 bits (x86)</strong></li>
             <li><span>Integridade Criptográfica:</span> <strong>SHA-256 + TLS 1.2/1.3 Pure-Go Validado</strong></li>
@@ -322,37 +451,66 @@ export function GenericInstallerDownload({ service, onSessionExpired }: { servic
 
         <div className="installer-release-card">
           <div className="installer-release-card-header">
-            <Sparkles aria-hidden="true" size={16} className="text-cyan-400" />
-            <strong>O Que Há de Novo no Instalador v1.4.1</strong>
+            <Cloud aria-hidden="true" size={16} className="text-cyan-400" />
+            <strong>Google Drive do Projeto (MCP gdrive-xpoint & Arquivos Públicos)</strong>
           </div>
-          <ul className="installer-whatsnew-list">
-            <li>
-              <CheckCircle2 aria-hidden="true" size={15} className="installer-check-icon" />
-              <div>
-                <strong>Correção Definitiva no Windows 7 (32 e 64 bits — <code>win32=6</code>):</strong> Substituição do pseudo-handle do Windows 8+ por <code>OpenProcessToken</code> nativo do kernel Windows 7 (NT 6.1) na Etapa 5 (<code>IDENTITY_DIRECTORY_PREPARE</code>).
+          <div className="space-y-2.5 text-sm">
+            <p className="field-hint">
+              Status: <strong>{gdriveStatus?.connected ? 'Conectado OAuth2 em Produção' : mirrorEntries.length > 0 ? 'Espelhos Públicos Ativos' : 'MCP Local gdrive-xpoint Configurado'}</strong>
+              {gdriveStatus?.storageQuota ? ` · Espaço: ${gdriveStatus.storageQuota.usedGb} GB usados${gdriveStatus.storageQuota.totalGb ? ` de ${gdriveStatus.storageQuota.totalGb} GB` : ''}` : ''}
+            </p>
+            <div className="flex flex-wrap gap-2 items-center text-xs opacity-90">
+              <span className="inline-flex items-center gap-1"><FolderTree size={13} /> <code>AppRemoto-XPoint/01-Instaladores-Publicos/v1.4.1/</code></span>
+              <span className="inline-flex items-center gap-1"><Globe size={13} /> Links públicos (<code>anyone: reader</code>)</span>
+            </div>
+            {mirrorEntries.length > 0 && (
+              <ul className="installer-meta-list">
+                {mirrorEntries.map((m) => (
+                  <li key={m.arch}>
+                    <span>{m.label}:</span>{' '}
+                    <a href={m.directDownloadUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 underline">
+                      Baixar link público Drive <ExternalLink size={12} />
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {admin && gdriveStatus?.connected && (
+              <div className="flex flex-wrap gap-2 pt-1">
+                <button type="button" className="command-button guide-link" disabled={gdriveBusy} onClick={() => void handleEnsureDriveFolders()}>
+                  <FolderTree size={14} /> Validar Pastas Drive
+                </button>
+                <button type="button" className="command-button guide-link" disabled={gdriveBusy} onClick={() => void handleBackupToDrive()}>
+                  <Cloud size={14} /> Salvar Backup Diagnóstico
+                </button>
               </div>
-            </li>
-            <li>
-              <CheckCircle2 aria-hidden="true" size={15} className="installer-check-icon" />
-              <div>
-                <strong>TLS Instantâneo no Windows 7 (Sem Timeout):</strong> Validação X.509 Pure-Go com raízes ISRG embutidas e conexão direta <code>.sslip.io</code>, eliminando o travamento de 30s no Windows Update legado.
-              </div>
-            </li>
-            <li>
-              <CheckCircle2 aria-hidden="true" size={15} className="installer-check-icon" />
-              <div>
-                <strong>Autonomia para o Técnico (Self-Healing):</strong> Auto-consulta ao digitar 14 dígitos do CNPJ, autorrecuperação na Etapa 5, regras automáticas de Firewall, bloqueio de suspensão AC e cópia automática do ID RustDesk.
-              </div>
-            </li>
-            <li>
-              <CheckCircle2 aria-hidden="true" size={15} className="installer-check-icon" />
-              <div>
-                <strong>Preservação do Nome do Windows:</strong> O instalador identifica o computador no Painel XPoint sem renomear o hostname do Windows da máquina do cliente.
-              </div>
-            </li>
-          </ul>
+            )}
+            {gdriveMessage && <p role="status" className="text-xs">{gdriveMessage}</p>}
+          </div>
         </div>
       </div>
+
+      <div className="installer-release-card">
+        <div className="installer-release-card-header">
+          <Sparkles aria-hidden="true" size={16} className="text-cyan-400" />
+          <strong>O Que Há de Novo na v1.8.8 (Downloads & Google Drive MCP)</strong>
+        </div>
+        <ul className="installer-whatsnew-list">
+          <li>
+            <CheckCircle2 aria-hidden="true" size={15} className="installer-check-icon" />
+            <div>
+              <strong>Correção Definitiva do Travamento &ldquo;Preparando…&rdquo; no Download:</strong> Transmissão com barra de progresso em tempo real, retenção estendida do link Blob para arquivos grandes (60s), anexo seguro no DOM e opção de download direto via Stream HTTP (<code>/api/installer/download</code>).
+            </div>
+          </li>
+          <li>
+            <CheckCircle2 aria-hidden="true" size={15} className="installer-check-icon" />
+            <div>
+              <strong>Integração Google Drive &amp; MCP Exclusivo (<code>gdrive-xpoint</code>):</strong> Suporte a armazenamento estruturado por pastas, upload resumable de executáveis, publicação com link público (<code>anyone: reader</code>) e backup de diagnósticos no Drive.
+            </div>
+          </li>
+        </ul>
+      </div>
+
       <p className="field-hint">Empresa, grupo por CNPJ e função padronizada do computador são sugeridos automaticamente durante a instalação. Não é necessário abrir nem entrar no painel no computador do cliente.</p>
     </div>}
     {error && <p className="error-state" role="alert">{error}</p>}

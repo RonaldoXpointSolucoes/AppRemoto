@@ -293,7 +293,7 @@ export function DeviceDirectory({ service, onSessionExpired }: { service: Device
   useEffect(() => {
     emitToChatbotHost({
       type: 'XPOINT_REMOTE_READY',
-      version: 'v1.8.7',
+      version: 'v1.8.8',
       embedded: isEmbedMode,
       authenticated: true,
       activeCnpj: chatbotContextRef.current?.cnpj || null,
@@ -307,7 +307,7 @@ export function DeviceDirectory({ service, onSessionExpired }: { service: Device
       if (action.action === 'PING') {
         emitToChatbotHost({
           type: 'XPOINT_REMOTE_PONG',
-          version: 'v1.8.7',
+          version: 'v1.8.8',
           authenticated: true,
           activeCnpj: chatbotContextRef.current?.cnpj || null,
           timestamp: new Date().toISOString(),
@@ -738,10 +738,10 @@ export function DeviceDirectory({ service, onSessionExpired }: { service: Device
                 type="button"
                 className="version-badge version-badge-btn"
                 onClick={handleOpenChangelog}
-                title="Clique para ver todas as novidades da versão v1.8.7"
-                aria-label="Ver novidades da versão v1.8.7 (mobile)"
+                title="Clique para ver todas as novidades da versão v1.8.8"
+                aria-label="Ver novidades da versão v1.8.8 (mobile)"
               >
-                v1.8.7
+                v1.8.8
               </button>
             </div>
           </div>
@@ -809,10 +809,10 @@ export function DeviceDirectory({ service, onSessionExpired }: { service: Device
               type="button"
               className="version-badge version-badge-btn"
               onClick={handleOpenChangelog}
-              title="Clique para ver todas as novidades da versão v1.8.7"
-              aria-label="Ver novidades da versão v1.8.7"
+              title="Clique para ver todas as novidades da versão v1.8.8"
+              aria-label="Ver novidades da versão v1.8.8"
             >
-              v1.8.7
+              v1.8.8
             </button>
           </div>
 

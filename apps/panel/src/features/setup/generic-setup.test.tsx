@@ -6,10 +6,17 @@ import { beforeEach, expect, it, vi } from 'vitest';
 import { beginSession } from '../auth/session-cache';
 import { ApiClientError } from '../../lib/api';
 import { GenericInstallerDownload, type GenericInstallerService } from './generic-setup';
-import { createGenericInstallerPackage, downloadGenericInstaller, loadCompleteInstallerArtifact } from './generic-installer-package';
+import { createGenericInstallerPackage, downloadGenericInstaller, loadCompleteInstallerArtifact, subscribeInstallerLoadProgress, encodeGenericInstallerDownloadUrl, triggerDirectServerDownload } from './generic-installer-package';
 
 vi.mock('../../lib/appwrite', () => ({ createAppwriteSessionClient: vi.fn() }));
-vi.mock('./generic-installer-package', () => ({ createGenericInstallerPackage: vi.fn(), downloadGenericInstaller: vi.fn(), loadCompleteInstallerArtifact: vi.fn() }));
+vi.mock('./generic-installer-package', () => ({
+  createGenericInstallerPackage: vi.fn(),
+  downloadGenericInstaller: vi.fn(),
+  loadCompleteInstallerArtifact: vi.fn(),
+  subscribeInstallerLoadProgress: vi.fn().mockReturnValue(() => undefined),
+  encodeGenericInstallerDownloadUrl: vi.fn().mockReturnValue('https://remoto.xpointsolucoes.com.br/api/installer/download?p=test'),
+  triggerDirectServerDownload: vi.fn(),
+}));
 const installer = { id: 'installer-test', name: 'Instalador geral XPoint', active: true, createdAt: '2026-10-01T00:00:00.000Z', revokedAt: null };
 const token = 'synthetic-only'.padEnd(43, 't');
 const response = () => ({ installer, package: { schemaVersion: 2 as const, installerId: installer.id, installerToken: token } });
@@ -135,4 +142,69 @@ it('downloads the dedicated Windows 7 installer when clicking the Windows 7 opti
   await waitFor(() => expect(downloadGenericInstaller).toHaveBeenCalledWith(expect.any(Blob), 'win7'));
   expect(loadCompleteInstallerArtifact).toHaveBeenCalledWith(fetch, 'win7');
   expect(await screen.findByRole('status')).toHaveTextContent('Arquivo Windows 7 preparado');
+});
+it('triggers native direct stream download without waiting for browser memory buffering', async () => {
+  const f = fixture();
+  const streamButton = await screen.findByRole('button', { name: 'Baixar direto (Stream)' });
+  await waitFor(() => expect(streamButton).toBeEnabled());
+  await userEvent.click(streamButton);
+  await waitFor(() => expect(triggerDirectServerDownload).toHaveBeenCalledWith(
+    'https://remoto.xpointsolucoes.com.br/api/installer/download?p=test',
+    'x64',
+  ));
+  expect(encodeGenericInstallerDownloadUrl).toHaveBeenCalledTimes(1);
+  expect(f.service.createGenericInstaller).toHaveBeenCalledTimes(1);
+  expect(await screen.findByRole('status')).toHaveTextContent('Download direto do instalador completo iniciado');
+});
+it('displays public Google Drive mirror links and Drive backup action for super_admin', async () => {
+  const getGDriveStatus = vi.fn().mockResolvedValue({
+    connected: true,
+    mode: 'oauth2_connected',
+    configuredInEnv: true,
+    account: { displayName: 'XPoint', emailAddress: 'xpoint@gmail.com' },
+    storageQuota: { totalGb: 200, usedGb: 12.5, freeGb: 187.5, unlimited: false },
+    folders: { root: 'root-1' },
+    links: { rootFolderUrl: 'https://drive.google.com/drive/folders/root-1', publicInstallersFolderUrl: 'https://drive.google.com/drive/folders/pub-1' },
+    files: [],
+    mirrors: {
+      schemaVersion: 1,
+      updatedAt: '2026-11-29T20:00:00.000Z',
+      provider: 'google-drive-mcp',
+      rootFolderId: 'root-1',
+      rootFolderUrl: 'https://drive.google.com/drive/folders/root-1',
+      publicInstallersFolderId: 'pub-1',
+      publicInstallersFolderUrl: 'https://drive.google.com/drive/folders/pub-1',
+      installers: {
+        x64: {
+          arch: 'x64',
+          label: 'Win 10/11 (x64)',
+          version: '1.4.1',
+          fileName: 'XPoint-Complete-1.4.1-x64.exe',
+          fileId: 'drive-id-123',
+          bytes: 32307600,
+          sha256: 'a'.repeat(64),
+          public: true,
+          webViewLink: 'https://drive.google.com/file/d/drive-id-123/view?usp=sharing',
+          webContentLink: 'https://drive.google.com/uc?export=download&id=drive-id-123',
+          directDownloadUrl: 'https://drive.usercontent.google.com/download?id=drive-id-123&export=download&confirm=t',
+        },
+      },
+    },
+  });
+  const backupToGDrive = vi.fn().mockResolvedValue({
+    fileId: 'bk-1',
+    name: 'appremoto-backup-test.json',
+    folderId: 'fld-bk',
+    webViewLink: 'https://drive.google.com/file/d/bk-1/view',
+  });
+  fixture({ getGDriveStatus, backupToGDrive });
+  expect(await screen.findByText(/Conectado OAuth2 em Produção/i)).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: /Baixar link público Drive/i })).toHaveAttribute(
+    'href',
+    'https://drive.usercontent.google.com/download?id=drive-id-123&export=download&confirm=t',
+  );
+  const backupBtn = screen.getByRole('button', { name: /Salvar Backup Diagnóstico/i });
+  await userEvent.click(backupBtn);
+  await waitFor(() => expect(backupToGDrive).toHaveBeenCalledTimes(1));
+  expect(await screen.findByText(/appremoto-backup-test\.json salvo no Google Drive/i)).toBeInTheDocument();
 });

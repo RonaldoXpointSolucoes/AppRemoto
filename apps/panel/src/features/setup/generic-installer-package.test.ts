@@ -59,4 +59,15 @@ describe('complete installation package', () => {
     const fetcher = vi.fn().mockResolvedValueOnce(new Response(JSON.stringify({ ...manifest, sha256: '0'.repeat(64) }))).mockResolvedValueOnce(new Response(base));
     await expect(loadCompleteInstallerArtifact(fetcher)).rejects.toThrow();
   });
+  it('falls back cleanly to verified Google Drive public mirror when primary installer binary is unavailable', async () => {
+    const driveUrl = 'https://drive.usercontent.google.com/download?id=gdrive-file-123&export=download&confirm=t';
+    const manifestWithDrive = { ...manifest, googleDriveFileId: 'gdrive-file-123', googleDriveUrl: driveUrl };
+    const fetcher = vi
+      .fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify(manifestWithDrive)))
+      .mockResolvedValueOnce(new Response(null, { status: 503 }))
+      .mockResolvedValueOnce(new Response(base));
+    expect(await loadCompleteInstallerArtifact(fetcher)).toEqual(base);
+    expect(fetcher).toHaveBeenNthCalledWith(3, driveUrl, { cache: 'no-store', credentials: 'omit' });
+  });
 });

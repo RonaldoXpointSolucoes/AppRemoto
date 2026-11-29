@@ -154,6 +154,82 @@ const SelfHealExecutionResponseSchema = z.object({
 
 export type SelfHealExecutionResponse = z.infer<typeof SelfHealExecutionResponseSchema>;
 
+const GDriveMirrorArtifactSchema = z.object({
+  arch: z.string(),
+  label: z.string(),
+  version: z.string(),
+  fileName: z.string(),
+  fileId: z.string(),
+  bytes: z.number(),
+  sha256: z.string(),
+  public: z.boolean(),
+  webViewLink: z.string(),
+  webContentLink: z.string(),
+  directDownloadUrl: z.string(),
+}).strip();
+
+const GDriveStatusResponseSchema = z.object({
+  connected: z.boolean(),
+  mode: z.enum(['oauth2_connected', 'mcp_mirrors_only', 'unconfigured']),
+  configuredInEnv: z.boolean(),
+  account: z.object({
+    displayName: z.string().optional(),
+    emailAddress: z.string().optional(),
+  }).strip().nullable(),
+  storageQuota: z.object({
+    totalGb: z.number().nullable(),
+    usedGb: z.number(),
+    freeGb: z.number().nullable(),
+    unlimited: z.boolean(),
+  }).strip().nullable(),
+  folders: z.record(z.string(), z.string()).nullable(),
+  links: z.object({
+    rootFolderUrl: z.string().nullable(),
+    publicInstallersFolderUrl: z.string().nullable(),
+  }).strip(),
+  files: z.array(z.object({
+    id: z.string(),
+    name: z.string(),
+    mimeType: z.string(),
+    isFolder: z.boolean(),
+    size: z.number(),
+    modifiedTime: z.string().nullable(),
+    isPublic: z.boolean(),
+    webViewLink: z.string().nullable(),
+    webContentLink: z.string().optional(),
+    directDownloadUrl: z.string().optional(),
+  }).strip()),
+  mirrors: z.object({
+    schemaVersion: z.number(),
+    updatedAt: z.string().nullable(),
+    provider: z.string(),
+    rootFolderId: z.string().nullable(),
+    rootFolderUrl: z.string().nullable(),
+    publicInstallersFolderId: z.string().nullable(),
+    publicInstallersFolderUrl: z.string().nullable(),
+    installers: z.record(z.string(), GDriveMirrorArtifactSchema),
+  }).strip().nullable(),
+  error: z.string().optional(),
+}).strip();
+
+export type GDriveStatusResponse = z.infer<typeof GDriveStatusResponseSchema>;
+
+const GDriveEnsureFoldersResponseSchema = z.object({
+  ok: z.boolean(),
+  folders: z.record(z.string(), z.string()),
+  links: z.object({
+    rootFolderUrl: z.string(),
+    publicInstallersFolderUrl: z.string(),
+  }).strip(),
+}).strip();
+
+const GDriveBackupResponseSchema = z.object({
+  fileId: z.string(),
+  name: z.string(),
+  folderId: z.string(),
+  webViewLink: z.string(),
+}).strip();
+
 interface ApiClientOptions {
   baseUrl: string;
   getJwt: (() => Promise<string>) & { refresh?: (rejectedJwt: string) => Promise<string> };
@@ -401,5 +477,8 @@ export function createApiClient(options: ApiClientOptions) {
     migrateCnpjGroups: (input: CnpjMigrationRequest) => request('/v1/cnpj-groups/migrate', CnpjMigrationResponseSchema, input),
     getDiagnosticsTelemetry: () => request('/v1/diagnostics/telemetry', DiagnosticsTelemetryResponseSchema),
     executeDiagnosticsSelfHeal: () => request('/v1/diagnostics/self-heal', SelfHealExecutionResponseSchema, {}),
+    getGDriveStatus: () => request('/v1/storage/gdrive/status', GDriveStatusResponseSchema),
+    ensureGDriveFolders: () => request('/v1/storage/gdrive/ensure-folders', GDriveEnsureFoldersResponseSchema, {}),
+    backupToGDrive: () => request('/v1/storage/gdrive/backup', GDriveBackupResponseSchema, {}),
   };
 }

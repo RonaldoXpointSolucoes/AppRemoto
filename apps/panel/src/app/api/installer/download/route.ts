@@ -1,10 +1,25 @@
-import { readFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
+import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import { NextResponse, type NextRequest } from 'next/server';
 import { GenericInstallerPackageSchema } from '@appremoto/contracts';
+import defaultMirrors from '../../../../features/setup/gdrive-mirrors.json';
 
 const GENERIC_MARKER = Buffer.from('XPOINT_GENERIC_V1', 'utf8');
+
+interface InstallerManifest {
+  version?: string;
+  path?: string;
+  sha256?: string;
+  bytes?: number;
+  googleDriveUrl?: string;
+}
+
+interface GDriveMirrorsFile {
+  installers?: Record<string, { directDownloadUrl?: string; sha256?: string; bytes?: number }>;
+}
 
 function resolvePublicDir(): string {
   const direct = path.join(process.cwd(), 'public');
@@ -18,6 +33,88 @@ function resolvePublicDir(): string {
   return direct;
 }
 
+async function resolveMirrorsUrl(archKey: 'x64' | 'x86' | 'win7', publicDir: string): Promise<string | null> {
+  try {
+    const publicMirrorsPath = path.join(publicDir, 'installers', 'gdrive-mirrors.json');
+    if (existsSync(/*turbopackIgnore: true*/ publicMirrorsPath)) {
+      const raw = await readFile(/*turbopackIgnore: true*/ publicMirrorsPath, 'utf8');
+      const parsed = JSON.parse(raw) as GDriveMirrorsFile;
+      const url = parsed?.installers?.[archKey]?.directDownloadUrl;
+      if (typeof url === 'string' && url.startsWith('https://')) {
+        return url;
+      }
+    }
+  } catch {
+    // Ignore malformed optional mirrors file
+  }
+  const bundledUrl = (defaultMirrors as GDriveMirrorsFile)?.installers?.[archKey]?.directDownloadUrl;
+  if (typeof bundledUrl === 'string' && bundledUrl.startsWith('https://')) {
+    return bundledUrl;
+  }
+  return null;
+}
+
+function isValidExeBuffer(buf: Buffer, manifest?: InstallerManifest): boolean {
+  if (buf.byteLength < 1024 || buf[0] !== 0x4d || buf[1] !== 0x5a) {
+    return false;
+  }
+  if (manifest?.bytes && buf.byteLength !== manifest.bytes) {
+    return false;
+  }
+  if (manifest?.sha256) {
+    const hash = createHash('sha256').update(buf).digest('hex');
+    if (hash !== manifest.sha256) return false;
+  }
+  return true;
+}
+
+async function resolveBaseExecutable(
+  publicDir: string,
+  exePath: string,
+  archKey: 'x64' | 'x86' | 'win7',
+  manifest: InstallerManifest,
+): Promise<Buffer> {
+  if (existsSync(exePath)) {
+    const info = await stat(exePath);
+    if (info.size > 1024) {
+      const localBytes = await readFile(exePath);
+      if (isValidExeBuffer(localBytes, manifest)) {
+        return localBytes;
+      }
+    }
+  }
+
+  const tmpCachePath = path.join(os.tmpdir(), 'appremoto-installers', path.basename(exePath));
+  if (existsSync(tmpCachePath)) {
+    const cachedBytes = await readFile(tmpCachePath);
+    if (isValidExeBuffer(cachedBytes, manifest)) {
+      return cachedBytes;
+    }
+  }
+
+  const driveUrl = manifest.googleDriveUrl || (await resolveMirrorsUrl(archKey, publicDir));
+  if (driveUrl && (driveUrl.startsWith('https://drive.usercontent.google.com/') || driveUrl.startsWith('https://drive.google.com/'))) {
+    const response = await fetch(driveUrl, {
+      redirect: 'follow',
+      signal: AbortSignal.timeout(45_000),
+    });
+    if (response.ok) {
+      const remoteBuf = Buffer.from(await response.arrayBuffer());
+      if (isValidExeBuffer(remoteBuf, manifest)) {
+        try {
+          await mkdir(path.dirname(tmpCachePath), { recursive: true });
+          await writeFile(tmpCachePath, remoteBuf);
+        } catch {
+          // Ignore non-writable cache error
+        }
+        return remoteBuf;
+      }
+    }
+  }
+
+  throw new Error('INSTALLER_PREPARING');
+}
+
 function decodeBase64Url(input: string): string {
   const padded = input.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((input.length + 3) % 4);
   return Buffer.from(padded, 'base64').toString('utf8');
@@ -28,6 +125,7 @@ export async function GET(request: NextRequest) {
   const archParam = request.nextUrl.searchParams.get('arch');
   const isX86 = archParam === 'x86' || archParam === '32';
   const isWin7 = archParam === 'win7' || archParam === 'w7';
+  const archKey: 'x64' | 'x86' | 'win7' = isWin7 ? 'win7' : isX86 ? 'x86' : 'x64';
 
   if (!encodedPkg) {
     return NextResponse.json(
@@ -73,10 +171,10 @@ export async function GET(request: NextRequest) {
         : 'XPoint-Instalar-Completo.exe';
 
     const manifestRaw = await readFile(path.join(publicDir, 'installers', manifestName), 'utf8');
-    const manifest = JSON.parse(manifestRaw) as { path?: string };
+    const manifest = JSON.parse(manifestRaw) as InstallerManifest;
     const relativePath = (manifest.path || defaultExePath).replace(/^\/+/, '');
     const exePath = path.join(publicDir, relativePath);
-    const baseBytes = await readFile(exePath);
+    const baseBytes = await resolveBaseExecutable(publicDir, exePath, archKey, manifest);
 
     const pkgBytes = Buffer.from(
       JSON.stringify({
@@ -97,12 +195,21 @@ export async function GET(request: NextRequest) {
         'content-type': 'application/octet-stream',
         'content-disposition': `attachment; filename="${downloadFilename}"`,
         'content-length': String(fullBuffer.byteLength),
+        'x-xpoint-source': 'coolify-or-gdrive-verified',
         'cache-control': 'no-store',
       },
     });
-  } catch {
+  } catch (err) {
+    const isPreparing = err instanceof Error && err.message === 'INSTALLER_PREPARING';
     return NextResponse.json(
-      { error: { code: 'INSTALLER_UNAVAILABLE', message: 'Não foi possível preparar o arquivo do instalador.' } },
+      {
+        error: {
+          code: isPreparing ? 'INSTALLER_PREPARING' : 'INSTALLER_UNAVAILABLE',
+          message: isPreparing
+            ? 'Os binários do instalador ainda estão sendo preparados no servidor. Tente novamente em instantes ou utilize o link público do Google Drive.'
+            : 'Não foi possível preparar o arquivo do instalador.',
+        },
+      },
       { status: 503, headers: { 'cache-control': 'no-store' } }
     );
   }

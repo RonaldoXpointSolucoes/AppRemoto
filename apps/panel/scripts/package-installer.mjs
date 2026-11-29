@@ -6,6 +6,29 @@ import { artifactManifest, assembleInstaller, installerVersion, rustDesk, rustDe
 const directory = new URL('../public/installers/', import.meta.url);
 mkdirSync(directory, { recursive: true });
 
+let driveMirrors = {};
+try {
+  const mirrorsPath = new URL('../src/features/setup/gdrive-mirrors.json', import.meta.url);
+  if (existsSync(mirrorsPath)) {
+    driveMirrors = JSON.parse(readFileSync(mirrorsPath, 'utf8')).installers || {};
+  }
+} catch {
+  driveMirrors = {};
+}
+
+function withDriveMirror(manifest, arch) {
+  const m = driveMirrors?.[arch];
+  if (m?.fileId && m?.directDownloadUrl) {
+    return {
+      ...manifest,
+      googleDriveFileId: m.fileId,
+      googleDriveUrl: m.directDownloadUrl,
+      ...(m.webViewLink ? { googleDriveViewUrl: m.webViewLink } : {}),
+    };
+  }
+  return manifest;
+}
+
 async function downloadPayload(spec) {
   let url = new URL(spec.url);
   const allowed = new Set(['github.com', 'release-assets.githubusercontent.com', 'objects.githubusercontent.com']);
@@ -60,7 +83,7 @@ const baseName64 = `xpoint-setup-${installerVersion}.exe`;
 const completeName64 = `xpoint-complete-${installerVersion}.exe`;
 const complete64 = assembleInstaller(readFileSync(new URL(baseName64, directory)), payload64, rustDesk);
 writeFileSync(new URL(completeName64, directory), complete64);
-writeFileSync(new URL('complete-manifest.json', directory), JSON.stringify(artifactManifest(complete64, completeName64)) + '\n');
+writeFileSync(new URL('complete-manifest.json', directory), JSON.stringify(withDriveMirror(artifactManifest(complete64, completeName64), 'x64')) + '\n');
 
 const baseUrlX86 = new URL(`xpoint-setup-${installerVersion}-x86.exe`, directory);
 if (existsSync(baseUrlX86)) {
@@ -68,7 +91,7 @@ if (existsSync(baseUrlX86)) {
   const completeName32 = `xpoint-complete-${installerVersion}-x86.exe`;
   const complete32 = assembleInstaller(readFileSync(baseUrlX86), payload32, rustDeskX86);
   writeFileSync(new URL(completeName32, directory), complete32);
-  writeFileSync(new URL('complete-manifest-x86.json', directory), JSON.stringify(artifactManifest(complete32, completeName32)) + '\n');
+  writeFileSync(new URL('complete-manifest-x86.json', directory), JSON.stringify(withDriveMirror(artifactManifest(complete32, completeName32), 'x86')) + '\n');
   console.log(`Complete Windows 32-bit installer verified (${complete32.length} bytes; RustDesk ${rustDeskX86.version})`);
 }
 
@@ -78,7 +101,7 @@ if (existsSync(baseUrlWin7)) {
   const completeNameWin7 = `xpoint-complete-${installerVersion}-win7.exe`;
   const completeWin7 = assembleInstaller(readFileSync(baseUrlWin7), payloadWin7, rustDeskX86);
   writeFileSync(new URL(completeNameWin7, directory), completeWin7);
-  writeFileSync(new URL('complete-manifest-win7.json', directory), JSON.stringify(artifactManifest(completeWin7, completeNameWin7)) + '\n');
+  writeFileSync(new URL('complete-manifest-win7.json', directory), JSON.stringify(withDriveMirror(artifactManifest(completeWin7, completeNameWin7), 'win7')) + '\n');
   console.log(`Complete Windows 7 installer verified (${completeWin7.length} bytes; RustDesk ${rustDeskX86.version})`);
 }
 

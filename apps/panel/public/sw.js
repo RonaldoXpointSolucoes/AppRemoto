@@ -1,4 +1,4 @@
-const CACHE_NAME = 'xpoint-remote-v1-8-6';
+const CACHE_NAME = 'xpoint-remote-v1-8-8';
 
 self.addEventListener('install', () => {
   self.skipWaiting();
@@ -110,6 +110,7 @@ self.addEventListener('fetch', (event) => {
 
   const url = new URL(event.request.url);
   if (url.origin !== self.location.origin) return;
+  if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/installers/') || url.pathname.startsWith('/v1/')) return;
 
   // Navigation resilience when switching between browser and RustDesk Android/Desktop app
   if (event.request.mode === 'navigate') {

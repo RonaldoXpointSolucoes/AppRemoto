@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "updatedAt": null,
+  "provider": "google-drive-mcp",
+  "rootFolderId": null,
+  "rootFolderUrl": null,
+  "publicInstallersFolderId": null,
+  "publicInstallersFolderUrl": null,
+  "installers": {}
+}
