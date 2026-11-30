@@ -58,16 +58,18 @@ export interface SmartActionPreset {
 }
 
 export const SMART_ACTION_PRESETS: SmartActionPreset[] = [
-  { id: 'totem_restart', label: 'Reinício / Destravamento de Totem ou PDV', category: 'PDV & Totem' },
-  { id: 'printer_config', label: 'Configuração de Impressora Térmica / Spooler', category: 'PDV & Totem' },
-  { id: 'pinpad_tef', label: 'Ajuste de Pinpad / TEF / Pagamento', category: 'PDV & Totem' },
-  { id: 'app_update', label: 'Atualização de Sistema / App X-Point', category: 'PDV & Totem' },
-  { id: 'db_sync', label: 'Sincronização de Cardápio / Banco de Dados', category: 'PDV & Totem' },
-  { id: 'disk_cleanup', label: 'Limpeza de Cache / Arquivos Temporários', category: 'Sistema & Rede' },
-  { id: 'network_dns', label: 'Verificação de Rede / DNS / IP Local', category: 'Sistema & Rede' },
-  { id: 'windows_fix', label: 'Correção de Permissão / Serviço do Windows', category: 'Sistema & Rede' },
+  { id: 'printer_config', label: '[Impressora / Spooler] Destravamento ou Configuração Térmica', category: 'PDV & Totem' },
+  { id: 'server_ip_fix', label: '[Rede / IP Servidor] Ajuste de IP do Servidor no config.ini', category: 'Sistema & Rede' },
+  { id: 'app_update', label: '[Atualização DataDivas] Atualização de Versão / Executáveis', category: 'PDV & Totem' },
+  { id: 'fiscal_nfce', label: '[Fiscal / NFC-e / SAT] Ajuste de Certificado A1 ou Emissão Fiscal', category: 'PDV & Totem' },
+  { id: 'db_sync', label: '[Banco de Dados / Firebird] Reinício de Serviço ou Sincronização BD', category: 'PDV & Totem' },
+  { id: 'time_sefaz', label: '[Relógio / SEFAZ] Sincronização de Horário Oficial NTP', category: 'Sistema & Rede' },
+  { id: 'pinpad_tef', label: '[Pinpad / TEF] Ajuste de Pagamento ou Porta COM', category: 'PDV & Totem' },
+  { id: 'totem_restart', label: '[PDV / Caixa] Reinício ou Destravamento de Estação', category: 'PDV & Totem' },
+  { id: 'disk_cleanup', label: '[Limpeza de Disco] Remoção de Temporários e Cache', category: 'Sistema & Rede' },
+  { id: 'network_dns', label: '[Rede / DNS] Limpeza de Cache DNS e Verificação LAN', category: 'Sistema & Rede' },
   { id: 'preventive_check', label: 'Inspeção Preventiva de Saúde e Desempenho', category: 'Manutenção' },
-  { id: 'operator_training', label: 'Orientação e Suporte ao Operador no Local', category: 'Manutenção' },
+  { id: 'operator_training', label: '[Dúvida Operacional] Orientação e Suporte ao Operador no Local', category: 'Manutenção' },
 ];
 
 export const RESOLUTION_STATUS_LABELS: Record<SessionResolutionStatus, string> = {

@@ -36,6 +36,9 @@ import {
   RotateCcw,
   RefreshCw,
   Terminal,
+  Printer,
+  Database,
+  AlertTriangle,
 } from 'lucide-react';
 import { ConnectDevice } from './connect-device';
 import type { ConnectionLogEvent } from './connection-log';
@@ -52,9 +55,13 @@ import {
   resolveDeviceHardwareTelemetry,
   analyzeDeviceNetworkTopology,
   analyzeAllDevicesNetworkTopology,
+  evaluateDeviceCriticalAlerts,
+  reconstructDataDivasConfigIni,
+  buildFixServerIpPowerShellCommand,
   type ParsedSystemInfo,
   type DeviceHardwareTelemetry,
   type DeviceNetworkTopologyAnalysis,
+  type DeviceCriticalAlert,
 } from './system-info';
 import {
   getRecentConnections,
@@ -170,6 +177,7 @@ const MemoizedDeviceRowContent = memo(function DeviceRowContent({
   actionsRef: MutableRefObject<DeviceRowActions>;
 }) {
   const seenAgeMs = dev.lastSeenAt ? Date.now() - new Date(dev.lastSeenAt).getTime() : Infinity;
+  const isRustDeskUnavailable = isOnline && dev.rustdeskOnline === false;
   const adminOnlyBlocked = protection.adminOnlyAccess && !userIsAdmin;
   const actions = actionsRef.current;
 
@@ -178,7 +186,13 @@ const MemoizedDeviceRowContent = memo(function DeviceRowContent({
       <div className="tv-col-name">
         <div
           className={`tv-avatar-circle ${isOnline ? 'avatar-online' : 'avatar-offline'}`}
-          title={isOnline ? 'Computador Online — Pronto para conectar' : 'Computador Offline'}
+          title={
+            isRustDeskUnavailable
+              ? 'Agente online, mas RustDesk offline no servidor XPoint'
+              : isOnline
+                ? 'Computador Online — Pronto para conectar'
+                : 'Computador Offline'
+          }
         >
           {isOnline ? (
             <svg
@@ -321,8 +335,8 @@ const MemoizedDeviceRowContent = memo(function DeviceRowContent({
                   {isCopied ? <Check size={11} className="text-emerald-400" /> : <Copy size={11} />}
                 </button>
               </span>
-              <span className={`tv-mobile-inline-status ${isOnline ? 'online' : 'offline'}`}>
-                {isOnline ? '● Online' : `Visto: ${formatLastSeen(dev.lastSeenAt)}`}
+              <span className={`tv-mobile-inline-status ${isRustDeskUnavailable ? 'warning' : isOnline ? 'online' : 'offline'}`}>
+                {isRustDeskUnavailable ? '⚠ Sem RustDesk' : isOnline ? '● Online' : `Visto: ${formatLastSeen(dev.lastSeenAt)}`}
               </span>
               <button
                 type="button"
@@ -353,15 +367,17 @@ const MemoizedDeviceRowContent = memo(function DeviceRowContent({
 
       <div className="tv-col-status">
         <span
-          className={`tv-pill-status ${isOnline ? 'status-online' : 'status-offline'}`}
+          className={`tv-pill-status ${isRustDeskUnavailable ? 'status-warning' : isOnline ? 'status-online' : 'status-offline'}`}
           title={
-            isOnline
-              ? `Computador Online · Sinal ativo recebido há ${Math.max(0, Math.round(seenAgeMs / 1000))}s`
-              : `Computador Offline · Visto pela última vez: ${formatLastSeen(dev.lastSeenAt)}`
+            isRustDeskUnavailable
+              ? `Agente Windows respondeu há ${Math.max(0, Math.round(seenAgeMs / 1000))}s, mas o RustDesk (${dev.rustdeskId}) está offline no servidor XPoint (179.199.142.157). Possíveis causas: serviço RustDesk parado, Windows em suspensão ou portas 21115–21117 bloqueadas.`
+              : isOnline
+                ? `Computador Online · Sinal ativo recebido há ${Math.max(0, Math.round(seenAgeMs / 1000))}s`
+                : `Computador Offline · Visto pela última vez: ${formatLastSeen(dev.lastSeenAt)}`
           }
         >
           <span className="tv-pill-dot" />
-          <span>{isOnline ? 'Online' : 'Offline'}</span>
+          <span>{isRustDeskUnavailable ? 'Sem RustDesk' : isOnline ? 'Online' : 'Offline'}</span>
         </span>
       </div>
 
@@ -370,6 +386,7 @@ const MemoizedDeviceRowContent = memo(function DeviceRowContent({
           {canConnectDev && actions.service.connectDevice && (
             <ConnectDevice
               deviceId={dev.id}
+              rustdeskId={dev.rustdeskId}
               peerAlias={presentation.mainTitle}
               deviceDisplayName={presentation.mainTitle}
               requiresAccessPassword={protection.requiresAccessPassword}
@@ -637,6 +654,8 @@ export function TeamViewerDeviceTree({
   const [favoriteIds, setFavoriteIds] = useState<string[]>(() => getFavoriteDeviceIds(currentUserId));
   const [onlyOnlineQuickFilter, setOnlyOnlineQuickFilter] = useState<boolean>(() => initialTreePrefs.onlyOnlineQuickFilter);
   const [onlyFavoritesQuickFilter, setOnlyFavoritesQuickFilter] = useState<boolean>(() => initialTreePrefs.onlyFavoritesQuickFilter);
+  const [onlyCriticalQuickFilter, setOnlyCriticalQuickFilter] = useState<boolean>(false);
+  const [configIniModalDevice, setConfigIniModalDevice] = useState<DeviceView | null>(null);
   const [sortBy, setSortBy] = useState<'smart' | 'name' | 'recent'>(() => initialTreePrefs.sortBy);
   const [compactMode, setCompactMode] = useState<boolean>(() => initialTreePrefs.compactMode);
   const [actionSheetDevice, setActionSheetDevice] = useState<DeviceView | null>(null);
@@ -768,7 +787,27 @@ export function TeamViewerDeviceTree({
       SYNC_TELEMETRY: {
         label: 'Sincronizar Leitura Agora',
         quickCmd: 'systeminfo | findstr /B /C:"Nome do host" /C:"Memória física"',
-        queuedMsg: 'Sincronização imediata de CPU, RAM, Disco e Rede solicitada ao servidor.',
+        queuedMsg: 'Sincronização imediata de CPU, RAM, Disco, Rede, Banco e Certificado solicitada ao servidor.',
+      },
+      RESTART_SPOOLER: {
+        label: 'Destravar Spooler de Impressão',
+        quickCmd: 'net stop spooler /y & del /Q /F "%SystemRoot%\\System32\\spool\\PRINTERS\\*.*" & net start spooler',
+        queuedMsg: 'Limpeza da fila de impressão e reinício do Spooler enviados ao agente (até 30s).',
+      },
+      SYNC_TIME_NTP: {
+        label: 'Sincronizar Relógio Oficial (SEFAZ/NTP)',
+        quickCmd: 'net start w32time & w32tm /resync /force',
+        queuedMsg: 'Sincronização de horário oficial NTP (SEFAZ) enviada ao agente (até 30s).',
+      },
+      RESTART_DB_SERVICE: {
+        label: 'Reiniciar Serviço de Banco (Firebird/SQL)',
+        quickCmd: 'net stop FirebirdServerDefaultInstance /y & net start FirebirdServerDefaultInstance',
+        queuedMsg: 'Reinício do serviço de banco de dados enviado ao agente (até 30s).',
+      },
+      CLEAN_TEMP: {
+        label: 'Limpar Temporários de Disco (%TEMP%)',
+        quickCmd: 'del /q /f /s "%TEMP%\\*.*" & del /q /f /s "%SystemRoot%\\Temp\\*.*"',
+        queuedMsg: 'Limpeza rápida de arquivos temporários enviada ao agente (até 30s).',
       },
     };
 
@@ -1346,6 +1385,7 @@ export function TeamViewerDeviceTree({
         publicIp: string | null;
         hw: DeviceHardwareTelemetry;
         netTopo: DeviceNetworkTopologyAnalysis;
+        criticalAlerts: DeviceCriticalAlert[];
         protection: ReturnType<typeof getDeviceProtectionState>;
         regTimestamp: number;
         searchIndex: DeviceSearchIndex;
@@ -1376,6 +1416,12 @@ export function TeamViewerDeviceTree({
       const localIp = netTopo.localIp;
       const publicIp = netTopo.publicIp;
       const hw = resolveDeviceHardwareTelemetry(dev);
+      const criticalAlerts = evaluateDeviceCriticalAlerts(
+        effectiveDev,
+        hw,
+        netTopo,
+        isDeviceOnline(dev),
+      );
       const protection = getDeviceProtectionState(dev, customMetaMap);
       const regTimestamp = getRegistrationTimestamp(dev);
       const searchIndex = buildDeviceSearchIndex(effectiveDev, {
@@ -1399,6 +1445,7 @@ export function TeamViewerDeviceTree({
         publicIp,
         hw,
         netTopo,
+        criticalAlerts,
         protection,
         regTimestamp,
         searchIndex,
@@ -1419,6 +1466,10 @@ export function TeamViewerDeviceTree({
   const favoriteCount = useMemo(() => {
     return devices.filter((d) => favoriteSet.has(d.id)).length;
   }, [devices, favoriteSet]);
+
+  const criticalCount = useMemo(() => {
+    return devices.filter((d) => (deviceComputedMap.get(d.id)?.criticalAlerts.length ?? 0) > 0).length;
+  }, [devices, deviceComputedMap]);
 
   const hasActiveSearch = Boolean(searchQuery && searchQuery.trim().length > 0);
 
@@ -1455,6 +1506,7 @@ export function TeamViewerDeviceTree({
       } else {
         if (onlyOnlineQuickFilter && !online) continue;
         if (onlyFavoritesQuickFilter && !fav) continue;
+        if (onlyCriticalQuickFilter && (pre?.criticalAlerts.length ?? 0) === 0) continue;
       }
 
       const score =
@@ -1510,6 +1562,7 @@ export function TeamViewerDeviceTree({
     devices,
     onlyOnlineQuickFilter,
     onlyFavoritesQuickFilter,
+    onlyCriticalQuickFilter,
     favoriteSet,
     sortBy,
     hasActiveSearch,
@@ -1695,6 +1748,30 @@ export function TeamViewerDeviceTree({
             <span>Fixados ({favoriteCount})</span>
           </button>
 
+          <button
+            type="button"
+            className={`tv-mobility-chip critical-chip ${onlyCriticalQuickFilter ? 'active' : ''}`}
+            onClick={() => setOnlyCriticalQuickFilter((v) => !v)}
+            title="Filtrar máquinas com alertas preventivos: Divergência de IP do Servidor, Banco Inacessível, Certificado A1 Vencendo, Disco > 90%, RAM > 92% ou Servidor Offline"
+            style={
+              onlyCriticalQuickFilter
+                ? {
+                    background: 'rgba(244, 63, 94, 0.22)',
+                    borderColor: 'rgba(244, 63, 94, 0.55)',
+                    color: '#fda4af',
+                  }
+                : criticalCount > 0
+                  ? {
+                      borderColor: 'rgba(245, 158, 11, 0.45)',
+                      color: '#fcd34d',
+                    }
+                  : undefined
+            }
+          >
+            <AlertTriangle size={13} className={criticalCount > 0 ? 'text-amber-400' : ''} />
+            <span>Alertas ({criticalCount})</span>
+          </button>
+
           <div className="tv-scope-filter-group" role="group" aria-label="Escopo do filtro rápido">
             {(
               [
@@ -1817,7 +1894,7 @@ export function TeamViewerDeviceTree({
             ) : (
               <span>Nenhum computador encontrado para este filtro.</span>
             )}
-            {(activeCategory || onlyOnlineQuickFilter || onlyFavoritesQuickFilter || hasActiveSearch) && (
+            {(activeCategory || onlyOnlineQuickFilter || onlyFavoritesQuickFilter || onlyCriticalQuickFilter || hasActiveSearch) && (
               <button
                 type="button"
                 className="tv-btn-secondary"
@@ -1826,6 +1903,7 @@ export function TeamViewerDeviceTree({
                   onSelectCategory?.('');
                   setOnlyOnlineQuickFilter(false);
                   setOnlyFavoritesQuickFilter(false);
+                  setOnlyCriticalQuickFilter(false);
                   handleSelectSearchScope('all');
                   onClearSearch?.();
                 }}
@@ -2012,6 +2090,18 @@ export function TeamViewerDeviceTree({
                           className="tv-expanded-action-btn"
                           onClick={(e) => {
                             e.stopPropagation();
+                            setConfigIniModalDevice(dev);
+                          }}
+                          title="Inspecionar parâmetros do C:\DataDivas\config.ini, conexão com Banco e Certificado A1 sem interromper o caixa"
+                        >
+                          <FileText size={12} />
+                          <span>Ver config.ini</span>
+                        </button>
+                        <button
+                          type="button"
+                          className="tv-expanded-action-btn"
+                          onClick={(e) => {
+                            e.stopPropagation();
                             void handleOpenEditDevice(dev);
                           }}
                         >
@@ -2119,7 +2209,76 @@ export function TeamViewerDeviceTree({
                               IP Servidor BD: <strong>{netTopo.configuredServerIp}</strong>
                             </span>
                           )}
+                          {dev.datadivas?.bdStatus && (
+                            <span
+                              className="tv-drawer-net-chip"
+                              style={
+                                dev.datadivas.bdStatus.toUpperCase().startsWith('INACESSIVEL')
+                                  ? { borderColor: 'rgba(244, 63, 94, 0.5)', color: '#fda4af' }
+                                  : { borderColor: 'rgba(16, 185, 129, 0.45)', color: '#6ee7b7' }
+                              }
+                            >
+                              Banco DataDivas: <strong>{dev.datadivas.bdStatus}</strong>
+                            </span>
+                          )}
+                          {dev.datadivas?.certificadoStatus && (
+                            <span
+                              className="tv-drawer-net-chip"
+                              style={
+                                dev.datadivas.certificadoStatus.toUpperCase().startsWith('VENCIDO') ||
+                                dev.datadivas.certificadoStatus.toUpperCase().startsWith('ALERTA')
+                                  ? { borderColor: 'rgba(245, 158, 11, 0.5)', color: '#fcd34d' }
+                                  : undefined
+                              }
+                            >
+                              Certificado A1: <strong>{dev.datadivas.certificadoStatus}</strong>
+                            </span>
+                          )}
                         </div>
+                        {netTopo.serverIpDrift && (
+                          <div
+                            style={{
+                              marginTop: 10,
+                              padding: '10px 12px',
+                              borderRadius: 8,
+                              background: 'rgba(245, 158, 11, 0.14)',
+                              border: '1px solid rgba(245, 158, 11, 0.45)',
+                              display: 'flex',
+                              flexWrap: 'wrap',
+                              alignItems: 'center',
+                              justifyContent: 'space-between',
+                              gap: 10,
+                            }}
+                          >
+                            <div style={{ fontSize: '0.78rem', lineHeight: 1.45, color: '#fde68a' }}>
+                              <strong>⚠️ Divergência de IP do Servidor Detectada:</strong> O{' '}
+                              <code>config.ini</code> desta máquina aponta para{' '}
+                              <code>{netTopo.serverIpDrift.configuredIp}</code>, mas o{' '}
+                              <strong>{netTopo.serverIpDrift.serverDisplayName}</strong> deste CNPJ está
+                              no IP <code>{netTopo.serverIpDrift.actualServerIp}</code>.
+                            </div>
+                            <button
+                              type="button"
+                              className="tv-maint-cmd-btn net"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                const cmd = buildFixServerIpPowerShellCommand(
+                                  netTopo.serverIpDrift!.configuredIp,
+                                  netTopo.serverIpDrift!.actualServerIp,
+                                );
+                                void navigator.clipboard.writeText(cmd).then(() => {
+                                  showToast(
+                                    `Comando PowerShell para atualizar config.ini (${netTopo.serverIpDrift!.actualServerIp}) copiado!`,
+                                  );
+                                });
+                              }}
+                              title="Copia o comando PowerShell que faz backup do config.ini e atualiza o IP do Servidor automaticamente"
+                            >
+                              <Copy size={12} />
+                              <span>Copiar Correção IP ({netTopo.serverIpDrift.actualServerIp})</span>
+                            </button>
+                          </div>
+                        )}
                         {netTopo.peers.length > 0 && (
                           <div className="tv-drawer-net-peers">
                             <span className="tv-drawer-net-peers-label">
@@ -2188,6 +2347,66 @@ export function TeamViewerDeviceTree({
                                 <Globe size={12} />
                               )}
                               <span>Limpar DNS & Rede</span>
+                            </button>
+
+                            <button
+                              type="button"
+                              className="tv-maint-cmd-btn sync"
+                              disabled={sendingCommandKey === `${dev.id}:RESTART_SPOOLER`}
+                              onClick={(e) => void handleDispatchRemoteCommand(dev, 'RESTART_SPOOLER', e)}
+                              title="Limpar documentos presos na fila e reiniciar o serviço Spooler de impressão térmica / cupom"
+                            >
+                              {sendingCommandKey === `${dev.id}:RESTART_SPOOLER` ? (
+                                <Loader2 size={12} className="animate-spin" />
+                              ) : (
+                                <Printer size={12} />
+                              )}
+                              <span>Destravar Impressora</span>
+                            </button>
+
+                            <button
+                              type="button"
+                              className="tv-maint-cmd-btn net"
+                              disabled={sendingCommandKey === `${dev.id}:SYNC_TIME_NTP`}
+                              onClick={(e) => void handleDispatchRemoteCommand(dev, 'SYNC_TIME_NTP', e)}
+                              title="Forçar sincronização do relógio do Windows com servidor NTP oficial para evitar rejeição de NFC-e/SAT na SEFAZ"
+                            >
+                              {sendingCommandKey === `${dev.id}:SYNC_TIME_NTP` ? (
+                                <Loader2 size={12} className="animate-spin" />
+                              ) : (
+                                <Clock size={12} />
+                              )}
+                              <span>Sincronizar Hora SEFAZ</span>
+                            </button>
+
+                            <button
+                              type="button"
+                              className="tv-maint-cmd-btn sync"
+                              disabled={sendingCommandKey === `${dev.id}:RESTART_DB_SERVICE`}
+                              onClick={(e) => void handleDispatchRemoteCommand(dev, 'RESTART_DB_SERVICE', e)}
+                              title="Reiniciar serviço de banco de dados (Firebird / SQL Server) e revalidar conexão DataDivas"
+                            >
+                              {sendingCommandKey === `${dev.id}:RESTART_DB_SERVICE` ? (
+                                <Loader2 size={12} className="animate-spin" />
+                              ) : (
+                                <Database size={12} />
+                              )}
+                              <span>Reiniciar Banco BD</span>
+                            </button>
+
+                            <button
+                              type="button"
+                              className="tv-maint-cmd-btn screen"
+                              disabled={sendingCommandKey === `${dev.id}:CLEAN_TEMP`}
+                              onClick={(e) => void handleDispatchRemoteCommand(dev, 'CLEAN_TEMP', e)}
+                              title="Remover arquivos temporários antigos (%TEMP% e Windows\Temp) para liberar espaço em disco"
+                            >
+                              {sendingCommandKey === `${dev.id}:CLEAN_TEMP` ? (
+                                <Loader2 size={12} className="animate-spin" />
+                              ) : (
+                                <HardDrive size={12} />
+                              )}
+                              <span>Limpar Temporários</span>
                             </button>
 
                             <button
@@ -3085,6 +3304,142 @@ export function TeamViewerDeviceTree({
                 >
                   <Trash2 size={16} />
                   <span>Excluir Pasta</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL 5: VISUALIZADOR REMOTO DO C:\DataDivas\config.ini & DIAGNÓSTICO BD */}
+      {configIniModalDevice && (
+        <div className="tv-modal-backdrop" onClick={() => setConfigIniModalDevice(null)}>
+          <div
+            className="tv-modal-card"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="config-ini-modal-title"
+            onClick={(e) => e.stopPropagation()}
+            style={{ maxWidth: 640 }}
+          >
+            <div className="tv-modal-header">
+              <div className="tv-modal-title-wrap">
+                <FileText size={18} className="text-emerald-400" />
+                <h3 id="config-ini-modal-title">
+                  Inspeção Remota config.ini — {configIniModalDevice.displayName}
+                </h3>
+              </div>
+              <button
+                type="button"
+                className="tv-modal-close-btn"
+                onClick={() => setConfigIniModalDevice(null)}
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <div className="tv-modal-body" style={{ display: 'grid', gap: 12 }}>
+              <p style={{ margin: 0, fontSize: '0.84rem', color: 'var(--text-muted)' }}>
+                Espelho dos parâmetros lidos pelo agente em <code>C:\DataDivas\config.ini</code> e{' '}
+                <code>DATA.INI</code> sem interromper o operador da máquina:
+              </p>
+
+              <pre
+                style={{
+                  margin: 0,
+                  padding: '12px 14px',
+                  borderRadius: 8,
+                  background: 'rgba(15, 23, 42, 0.75)',
+                  border: '1px solid var(--border)',
+                  color: '#e2e8f0',
+                  fontSize: '0.8rem',
+                  lineHeight: 1.55,
+                  overflowX: 'auto',
+                  whiteSpace: 'pre-wrap',
+                }}
+              >
+                {reconstructDataDivasConfigIni(configIniModalDevice)}
+              </pre>
+
+              {deviceComputedMap.get(configIniModalDevice.id)?.netTopo.serverIpDrift && (
+                <div
+                  style={{
+                    padding: '10px 12px',
+                    borderRadius: 8,
+                    background: 'rgba(245, 158, 11, 0.14)',
+                    border: '1px solid rgba(245, 158, 11, 0.45)',
+                    fontSize: '0.82rem',
+                    color: '#fde68a',
+                    display: 'grid',
+                    gap: 8,
+                  }}
+                >
+                  <div>
+                    <strong>⚠️ Divergência detectada com o Servidor do CNPJ:</strong> O{' '}
+                    <code>config.ini</code> aponta para{' '}
+                    <code>
+                      {
+                        deviceComputedMap.get(configIniModalDevice.id)!.netTopo.serverIpDrift!
+                          .configuredIp
+                      }
+                    </code>
+                    , mas o servidor{' '}
+                    <strong>
+                      {
+                        deviceComputedMap.get(configIniModalDevice.id)!.netTopo.serverIpDrift!
+                          .serverDisplayName
+                      }
+                    </strong>{' '}
+                    está no IP{' '}
+                    <code>
+                      {
+                        deviceComputedMap.get(configIniModalDevice.id)!.netTopo.serverIpDrift!
+                          .actualServerIp
+                      }
+                    </code>
+                    .
+                  </div>
+                  <button
+                    type="button"
+                    className="tv-btn-secondary"
+                    onClick={() => {
+                      const drift = deviceComputedMap.get(configIniModalDevice.id)!.netTopo
+                        .serverIpDrift!;
+                      const cmd = buildFixServerIpPowerShellCommand(
+                        drift.configuredIp,
+                        drift.actualServerIp,
+                      );
+                      void navigator.clipboard.writeText(cmd).then(() => {
+                        showToast('Script PowerShell de correção do config.ini copiado!');
+                      });
+                    }}
+                  >
+                    <Copy size={14} />
+                    <span>Copiar Comando PowerShell para Corrigir IP no config.ini</span>
+                  </button>
+                </div>
+              )}
+
+              <div className="tv-modal-actions">
+                <button
+                  type="button"
+                  className="tv-btn-secondary"
+                  onClick={() => setConfigIniModalDevice(null)}
+                >
+                  Fechar
+                </button>
+                <button
+                  type="button"
+                  className="tv-btn-primary"
+                  onClick={() => {
+                    const text = reconstructDataDivasConfigIni(configIniModalDevice);
+                    void navigator.clipboard.writeText(text).then(() => {
+                      showToast('Conteúdo do config.ini copiado!');
+                    });
+                  }}
+                >
+                  <Copy size={15} />
+                  <span>Copiar config.ini</span>
                 </button>
               </div>
             </div>

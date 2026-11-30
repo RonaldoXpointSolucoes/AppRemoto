@@ -1,4 +1,4 @@
-const CACHE_NAME = 'xpoint-remote-v1-8-9';
+const CACHE_NAME = 'xpoint-remote-v1-9-0';
 
 self.addEventListener('install', () => {
   self.skipWaiting();

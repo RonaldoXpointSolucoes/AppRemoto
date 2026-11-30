@@ -139,3 +139,22 @@ it('resets an in-flight connection when the component switches devices and disca
   expect(vi.mocked(launchRustDesk).mock.calls[0]![0]).toContain('987654321');
   expect(connectDevice).toHaveBeenNthCalledWith(2, 'device-2', { mode: 'automatic', attemptId: expect.any(String) });
 });
+
+it('explains RUSTDESK_PEER_OFFLINE coherently and supports explicit forced launch', async () => {
+  const f = fixture();
+  f.connectDevice
+    .mockRejectedValueOnce(new ApiClientError({ status: 409, code: 'RUSTDESK_PEER_OFFLINE', message: 'offline on hbbs' }))
+    .mockResolvedValueOnce({ launchUri: 'rustdesk://connect/123456789@179.199.142.157:21116?key=public&password=synthetic-forced' });
+
+  await userEvent.click(screen.getByRole('button', { name: 'Conectar' }));
+  await screen.findByText(/está offline no servidor XPoint/);
+  expect(f.events.at(-1)?.code).toBe('RUSTDESK_PEER_OFFLINE');
+  expect(screen.getByRole('button', { name: 'Testar novamente' })).toBeInTheDocument();
+
+  await userEvent.click(screen.getByRole('button', { name: 'Tentar abrir mesmo assim' }));
+  expect(f.connectDevice).toHaveBeenNthCalledWith(2, 'device-1', { mode: 'automatic', attemptId: expect.any(String), force: true });
+  await waitFor(() => expect(launchRustDesk).toHaveBeenCalledTimes(1));
+
+  await userEvent.click(screen.getByRole('button', { name: 'Não conectou (offline)' }));
+  expect(f.recordConnectionEvent).toHaveBeenLastCalledWith('device-1', { attemptId: expect.any(String), mode: 'automatic', event: 'session_failed' });
+});

@@ -21,6 +21,8 @@ import (
 	"github.com/RonaldoXpointSolucoes/AppRemoto/services/agent/internal/rustdesk"
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
+	"golang.org/x/sys/windows/svc"
+	"golang.org/x/sys/windows/svc/mgr"
 )
 
 const (
@@ -179,6 +181,65 @@ func reconcileRustDeskPolicy(ctx context.Context, rustDeskPath string, runner ru
 	}
 }
 
+// ensureRustDeskServiceAliveWith checks and heals the RustDesk Windows service
+// state, returning true when the service had to be restarted.
+func ensureRustDeskServiceAliveWith(
+	ctx context.Context,
+	queryState func() (svc.State, error),
+	startService func() error,
+	waitRunning func(context.Context) error,
+) bool {
+	state, err := queryState()
+	if err != nil {
+		return false
+	}
+	if state == svc.Running || state == svc.StartPending {
+		return false
+	}
+	if state != svc.Stopped {
+		return false
+	}
+	if err := startService(); err != nil && !errors.Is(err, windows.ERROR_SERVICE_ALREADY_RUNNING) {
+		return false
+	}
+	waitCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
+	defer cancel()
+	_ = waitRunning(waitCtx)
+	return true
+}
+
+func ensureRustDeskServiceAlive(ctx context.Context, rustDeskPath string) bool {
+	m, err := mgr.Connect()
+	if err != nil {
+		return false
+	}
+	defer m.Disconnect()
+	s, err := m.OpenService("RustDesk")
+	if err != nil {
+		if rustDeskPath != "" && errors.Is(err, windows.ERROR_SERVICE_DOES_NOT_EXIST) {
+			_ = ensureRustDeskServiceInstalled(ctx, rustDeskPath)
+			return true
+		}
+		return false
+	}
+	defer s.Close()
+	if rustDeskPath != "" {
+		_ = normalizeRustDeskServiceConfig(s, rustDeskPath)
+	}
+	return ensureRustDeskServiceAliveWith(
+		ctx,
+		func() (svc.State, error) {
+			st, qErr := s.Query()
+			if qErr != nil {
+				return 0, qErr
+			}
+			return st.State, nil
+		},
+		func() error { return s.Start() },
+		func(waitCtx context.Context) error { return waitForServiceRunning(waitCtx, s.Query) },
+	)
+}
+
 // startRuntimeHardeningLoop keeps the per-session CM suppressor alive and repairs
 // drifted RustDesk policy/registry settings without disturbing healthy connections.
 func startRuntimeHardeningLoop(ctx context.Context, rustDeskPath, agentExe string) {
@@ -230,6 +291,9 @@ func startRuntimeHardeningLoop(ctx context.Context, rustDeskPath, agentExe strin
 	}
 
 	ensureRustDeskShareRDPRegistry()
+	if ensureRustDeskServiceAlive(ctx, rustDeskPath) {
+		reconcileRustDeskPolicy(ctx, rustDeskPath, runner)
+	}
 	syncSessions()
 
 	sessionTicker := time.NewTicker(2 * time.Second)
@@ -248,6 +312,7 @@ func startRuntimeHardeningLoop(ctx context.Context, rustDeskPath, agentExe strin
 			syncSessions()
 		case <-policyTicker.C:
 			ensureRustDeskShareRDPRegistry()
+			_ = ensureRustDeskServiceAlive(ctx, rustDeskPath)
 			reconcileRustDeskPolicy(ctx, rustDeskPath, runner)
 		}
 	}

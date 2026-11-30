@@ -440,3 +440,33 @@ test('deduplicates multiple registrations sharing the same RustDesk ID (e.g. 372
   assert.equal(body.devices[0].datadivas?.ipMaq, '192.168.0.125');
   assert.equal(body.devices[0].notes, '[pasta:X-Point Soluções]');
 });
+
+test('projects rustdeskOnline when available and strips it for legacy strict application/json clients', async () => {
+  const records = [
+    device('1', 'a', { rustdeskOnline: false }),
+    device('2', 'a', { rustdeskOnline: true }),
+  ];
+  const deps = services(records, []);
+  const app = buildApp({ logger: false }, deps);
+  try {
+    const modern = await app.inject({
+      method: 'GET',
+      url: '/v1/devices',
+      headers: { ...auth, accept: 'application/json, */*' },
+    });
+    assert.equal(modern.statusCode, 200);
+    assert.equal(modern.json().devices[0].rustdeskOnline, false);
+    assert.equal(modern.json().devices[1].rustdeskOnline, true);
+
+    const legacy = await app.inject({
+      method: 'GET',
+      url: '/v1/devices',
+      headers: { ...auth, accept: 'application/json' },
+    });
+    assert.equal(legacy.statusCode, 200);
+    assert.equal('rustdeskOnline' in legacy.json().devices[0], false);
+    assert.equal('rustdeskOnline' in legacy.json().devices[1], false);
+  } finally {
+    await app.close();
+  }
+});

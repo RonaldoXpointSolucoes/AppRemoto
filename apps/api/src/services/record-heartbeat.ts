@@ -15,7 +15,7 @@ const STRUCTURAL_DATADIVAS_KEYS: (keyof DataDivasInfo)[] = [
   'windowsHostnameDesejado', 'statusRenomeacao', 'erroRenomeacao',
   'reservaId', 'substituiuDeviceId',
   'cpuModelo', 'ramTotalGb', 'discoTotalGb',
-  'redeSubrede', 'redeGateway', 'redeTipo',
+  'redeSubrede', 'redeGateway', 'redeTipo', 'bdStatus', 'certificadoStatus',
   'comandoPendente', 'comandoId', 'comandoSolicitadoEm', 'comandoStatus', 'comandoResultado',
 ];
 

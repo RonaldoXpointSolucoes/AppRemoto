@@ -21,6 +21,7 @@ interface Dependencies {
   repository: EnrollmentRepository; receipts: SetupReceiptRepository; audit: OperatorAuditRepository;
   keyVersion: number; now?: () => Date;
   guard?: Pick<HeartbeatTokenRepository, 'beginHeartbeatGuard' | 'endHeartbeatGuard'>;
+  checkRustDeskPeerOnline?: (rustdeskId: string) => Promise<'online' | 'offline' | 'unknown'>;
 }
 const denied = () => new OperatorSetupDenied('Access denied');
 const unavailable = () => new DeviceToolError('CONNECT_UNAVAILABLE');
@@ -73,17 +74,25 @@ export function createDeviceTools(deps: Dependencies): DeviceToolsService {
   return {
     async details(technician, deviceId) {
       const { device, organization } = await authorizedDevice(technician, deviceId, 'canView');
-      const projected = view(deviceId, device, organization.name);
       const { cleanNotes } = extractDataDivasFromNotes(typeof device.notes === 'string' ? device.notes : null);
       const canConnect = technician.authorization.some((item) => item.organizationId === organization.id && item.canConnect);
-      const [credential, hbConfirmed] = await Promise.all([
+      const [credential, hbConfirmed, peerState] = await Promise.all([
         canConnect ? repo.snapshot('device_credentials', deviceId) : Promise.resolve(null),
         heartbeatConfirmed(deviceId, device),
+        deps.checkRustDeskPeerOnline && validId(device.rustdesk_id)
+          ? deps.checkRustDeskPeerOnline(device.rustdesk_id).catch(() => 'unknown' as const)
+          : Promise.resolve('unknown' as const),
       ]);
+      const projectedBase = view(deviceId, device, organization.name);
+      const projected =
+        peerState === 'online' || peerState === 'offline'
+          ? { ...projectedBase, rustdeskOnline: peerState === 'online' }
+          : projectedBase;
       return DeviceDetailsResponseSchema.parse({ device: projected, notes: cleanNotes, diagnostics: {
         agentOnline: projected.status === 'ONLINE', heartbeatConfirmed: hbConfirmed,
         rustdeskIdValid: validId(device.rustdesk_id), credentialAvailable: Boolean(credential && credential.device_id === deviceId &&
           typeof credential.password_ciphertext === 'string' && credential.password_ciphertext && credential.key_version === deps.keyVersion),
+        ...(peerState === 'online' || peerState === 'offline' ? { rustdeskOnline: peerState === 'online' } : {}),
       } });
     },
     async update(technician, deviceId, input, sourceIp) {

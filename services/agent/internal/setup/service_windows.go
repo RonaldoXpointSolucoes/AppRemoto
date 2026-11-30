@@ -225,10 +225,19 @@ func runAgent(ctx context.Context) (err error) {
 		return nil
 	}
 	var lastCmdID, lastCmdStatus, lastCmdResult string
+	var heartbeatTick int
 	operation = "HEARTBEAT_SCHEDULER"
 	scheduler, e := heartbeat.NewScheduler(func(c context.Context) error {
+		heartbeatTick++
 		if !onlineConfirmed {
 			r.Record(6, "HEARTBEAT_REQUEST", "START", nil)
+		}
+		if heartbeatTick%10 == 0 || info.ID == "" || info.Version == "" {
+			discCtx, cancelDisc := context.WithTimeout(c, 6*time.Second)
+			if refreshed, discErr := rd.Discover(discCtx); discErr == nil && refreshed.ID != "" {
+				info = refreshed
+			}
+			cancelDisc()
 		}
 		curHost, _ := os.Hostname()
 		curOSName, curOSVer := CollectSystemInfo()

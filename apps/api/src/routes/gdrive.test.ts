@@ -24,8 +24,8 @@ function createDriveTestApp(globalRole: string | null = 'super_admin', withCreds
         x64: {
           arch: 'x64',
           label: 'Windows 10/11',
-          version: '1.4.2',
-          fileName: 'XPoint-Complete-1.4.2-x64.exe',
+          version: '1.4.3',
+          fileName: 'XPoint-Complete-1.4.3-x64.exe',
           fileId: 'file-x64-123',
           bytes: 32307600,
           sha256: 'a'.repeat(64),
@@ -57,7 +57,7 @@ function createDriveTestApp(globalRole: string | null = 'super_admin', withCreds
         return new Response(
           JSON.stringify({
             id: 'file-x64-123',
-            name: 'XPoint-Complete-1.4.2-x64.exe',
+            name: 'XPoint-Complete-1.4.3-x64.exe',
             mimeType: 'application/octet-stream',
             permissions: [],
           }),

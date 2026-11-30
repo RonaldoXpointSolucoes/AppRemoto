@@ -28,7 +28,7 @@ const V161_TELEMETRY_KEYS: (keyof DataDivasInfo)[] = [
 ];
 
 function stripForLegacyStrictClient(device: DeviceView): DeviceView {
-  const { publicIp: _publicIp, datadivas, ...rest } = device;
+  const { publicIp: _publicIp, rustdeskOnline: _rustdeskOnline, datadivas, ...rest } = device;
   if (!datadivas) return rest;
   const legacyDataDivas: DataDivasInfo = { ...datadivas };
   for (const key of V161_TELEMETRY_KEYS) {

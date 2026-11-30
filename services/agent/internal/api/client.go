@@ -54,6 +54,8 @@ type DataDivasInfo struct {
 	RedeSubrede             string `json:"redeSubrede,omitempty"`
 	RedeGateway             string `json:"redeGateway,omitempty"`
 	RedeTipo                string `json:"redeTipo,omitempty"`
+	BDStatus                string `json:"bdStatus,omitempty"`
+	CertificadoStatus       string `json:"certificadoStatus,omitempty"`
 	ComandoPendente         string `json:"comandoPendente,omitempty"`
 	ComandoID               string `json:"comandoId,omitempty"`
 	ComandoSolicitadoEm     string `json:"comandoSolicitadoEm,omitempty"`

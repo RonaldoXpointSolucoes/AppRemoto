@@ -28,10 +28,20 @@ func TestCollectSystemInfo(t *testing.T) {
 	if telemetry == nil {
 		t.Fatal("expected non-nil telemetry")
 	}
-	t.Logf("Telemetry: CPU=%q (%s), RAM=%s/%s (%s), Disk=%s/%s (%s), Subnet=%s, GW=%s, Type=%s",
+	t.Logf("Telemetry: CPU=%q (%s), RAM=%s/%s (%s), Disk=%s/%s (%s), Subnet=%s, GW=%s, Type=%s, BD=%s, Cert=%s",
 		telemetry.CPUModelo, telemetry.CPUUsoPct,
 		telemetry.RAMUsadaGb, telemetry.RAMTotalGb, telemetry.RAMUsoPct,
 		telemetry.DiscoUsadoGb, telemetry.DiscoTotalGb, telemetry.DiscoUsoPct,
 		telemetry.RedeSubrede, telemetry.RedeGateway, telemetry.RedeTipo,
+		telemetry.BDStatus, telemetry.CertificadoStatus,
 	)
+
+	st, msg := ExecuteSafeRemoteCommand("SYNC_TELEMETRY")
+	if st != "EXECUTADO" || msg == "" {
+		t.Fatalf("expected SYNC_TELEMETRY to return EXECUTADO, got %s (%s)", st, msg)
+	}
+	rejSt, _ := ExecuteSafeRemoteCommand("UNKNOWN_DANGEROUS_CMD")
+	if rejSt != "REJEITADO" {
+		t.Fatalf("expected unknown command to be REJEITADO, got %s", rejSt)
+	}
 }

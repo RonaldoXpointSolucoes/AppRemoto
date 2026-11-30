@@ -5,6 +5,7 @@ package setup
 import (
 	"context"
 	"github.com/RonaldoXpointSolucoes/AppRemoto/services/agent/internal/rustdesk"
+	"golang.org/x/sys/windows/svc"
 	"testing"
 )
 
@@ -93,5 +94,33 @@ func TestReconcileRustDeskPolicyReadsFirstAndWritesOnlyDriftedKeys(t *testing.T)
 	}
 	if state["approve-mode"] != "password" || state["allow-hide-cm"] != "Y" || state["allow-auto-disconnect"] != "N" || state["stop-service"] != "" {
 		t.Fatalf("drifted options were not reconciled: %#v", state)
+	}
+}
+
+func TestEnsureRustDeskServiceAliveWithRestartsOnlyWhenStopped(t *testing.T) {
+	started := 0
+	waited := 0
+	if ensureRustDeskServiceAliveWith(
+		context.Background(),
+		func() (svc.State, error) { return svc.Running, nil },
+		func() error { started++; return nil },
+		func(context.Context) error { waited++; return nil },
+	) {
+		t.Fatal("expected running service not to trigger restart")
+	}
+	if started != 0 || waited != 0 {
+		t.Fatalf("expected 0 starts/waits when already running, got %d/%d", started, waited)
+	}
+
+	if !ensureRustDeskServiceAliveWith(
+		context.Background(),
+		func() (svc.State, error) { return svc.Stopped, nil },
+		func() error { started++; return nil },
+		func(context.Context) error { waited++; return nil },
+	) {
+		t.Fatal("expected stopped service to trigger restart and return true")
+	}
+	if started != 1 || waited != 1 {
+		t.Fatalf("expected 1 start and 1 wait when stopped, got %d/%d", started, waited)
 	}
 }

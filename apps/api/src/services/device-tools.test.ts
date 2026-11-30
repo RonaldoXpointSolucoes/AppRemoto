@@ -372,3 +372,51 @@ test('adminOnlyAccess blocks non-admin technicians from editing or deleting the 
     adminOnlyAccess: true,
   });
 });
+
+test('automatic connect rejects with RUSTDESK_PEER_OFFLINE when hbbs reports peer offline, exposes diagnostics, and supports explicit force', async () => {
+  const f = fixture();
+  let peerState: 'online' | 'offline' | 'unknown' = 'offline';
+  const serviceWithHbbs = createOperatorSetupService({
+    repository: f.repo,
+    receipts: f.receipts,
+    audit: f.audit,
+    guard: f.guard,
+    encryptionKey: Buffer.alloc(32, 5),
+    keyVersion: 1,
+    now: () => now,
+    checkRustDeskPeerOnline: async () => peerState,
+  });
+
+  const detailsOffline = await serviceWithHbbs.details!(technician, 'device');
+  assert.equal(detailsOffline.diagnostics.agentOnline, true);
+  assert.equal(detailsOffline.diagnostics.rustdeskOnline, false);
+  assert.equal(detailsOffline.device.rustdeskOnline, false);
+
+  f.reads.length = 0;
+  const rejectedAttempt = randomUUID();
+  await assert.rejects(
+    serviceWithHbbs.connectWithOptions!(technician, 'device', { mode: 'automatic', attemptId: rejectedAttempt }, '127.0.0.1'),
+    (error: unknown) => {
+      assert.ok(error && typeof error === 'object' && 'code' in error && (error as { code: string }).code === 'RUSTDESK_PEER_OFFLINE');
+      return true;
+    },
+  );
+  assert.equal(f.audits.get(rejectedAttempt)?.connection?.code, 'RUSTDESK_PEER_OFFLINE');
+  assert.equal(f.reads.includes('device_credentials'), false);
+
+  const forcedAttempt = randomUUID();
+  const forcedLaunch = await serviceWithHbbs.connectWithOptions!(
+    technician,
+    'device',
+    { mode: 'automatic', attemptId: forcedAttempt, force: true },
+    '127.0.0.1',
+  );
+  assert.equal(forcedLaunch.attemptId, forcedAttempt);
+  assert.equal(forcedLaunch.mode, 'automatic');
+  assert.ok(forcedLaunch.launchUri.startsWith('rustdesk://connect/123456789@'));
+
+  peerState = 'online';
+  const detailsOnline = await serviceWithHbbs.details!(technician, 'device');
+  assert.equal(detailsOnline.diagnostics.rustdeskOnline, true);
+  assert.equal(detailsOnline.device.rustdeskOnline, true);
+});

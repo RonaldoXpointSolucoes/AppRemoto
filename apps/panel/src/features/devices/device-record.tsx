@@ -10,6 +10,16 @@ export function formatLastSeen(value: string | null): string {
 export type DeviceStatusState = 'current' | 'refreshing' | 'unavailable';
 
 export function DeviceStatus({ device, state }: { device: DeviceView; state: DeviceStatusState }) {
+  if (state === 'current' && device.status === 'ONLINE' && device.rustdeskOnline === false) {
+    return (
+      <span
+        className="device-status status-rustdesk-offline"
+        title="Agente Windows online, mas o serviço RustDesk está offline no servidor XPoint (179.199.142.157)."
+      >
+        SEM RUSTDESK
+      </span>
+    );
+  }
   const label = state === 'refreshing' ? 'Atualizando' : state === 'unavailable' ? 'Indisponivel' : device.status;
   const className = state === 'current' ? `status-${device.status.toLowerCase()}` : `status-${state}`;
   return <span className={`device-status ${className}`}>{label}</span>;

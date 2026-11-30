@@ -32,12 +32,45 @@ export interface ReleaseVersion {
 
 export const PLATFORM_RELEASES: ReleaseVersion[] = [
   {
+    version: 'v1.9.0 (EXE v1.4.3)',
+    date: 'Novembro 2026',
+    title: 'Presença Real via HBBS, Preflight de Conexão Coerente & Auto-Cura do Serviço RustDesk',
+    highlight:
+      'Eliminação de falso "Online" quando o peer RustDesk não responde no servidor XPoint, diagnóstico claro (RUSTDESK_PEER_OFFLINE) com opção de reteste ou abertura forçada antes do erro genérico do cliente, e auto-recuperação contínua do serviço RustDesk no agente Windows.',
+    isCurrent: true,
+    items: [
+      {
+        title: 'Presença Cruzada Real (Agente HTTP + Servidor RustDesk HBBS)',
+        description:
+          'A API não estende mais a janela de graça de 5 minutos quando o servidor RustDesk (179.199.142.157:21115) confirma que o peer está offline, além de sinalizar o selo âmbar "Sem RustDesk" quando o agente comunica por HTTPS mas o RustDesk do cliente não responde.',
+        tag: 'Performance',
+      },
+      {
+        title: 'Preflight & Retorno Coerente em Falhas de Conexão',
+        description:
+          'Ao clicar em Conectar, a API valida o peer em tempo real no HBBS antes de abrir o aplicativo, exibindo a causa real (serviço parado, Standby do Windows ou bloqueio nas portas 21115–21117), diagnóstico detalhado, botão de reteste e abertura forçada opcional.',
+        tag: 'UI/UX',
+      },
+      {
+        title: 'Auto-Cura do Serviço RustDesk no Agente Windows (EXE v1.4.3)',
+        description:
+          'O loop de hardening do XPointRemoteAgent agora detecta se o serviço Windows RustDesk parou ou travou, reinicia-o automaticamente, reaplica políticas XPoint e atualiza o inventário periodicamente.',
+        tag: 'Infra & Cockpit',
+      },
+      {
+        title: 'Caixa de Ferramentas do Técnico: Spooler, Hora SEFAZ, Banco BD, config.ini e Alertas Críticos',
+        description:
+          'Novos comandos remotos em 1 clique (Destravar Spooler de Impressão, Sincronizar Relógio SEFAZ/NTP, Reiniciar Banco Firebird/SQL e Limpar Temporários), detector automático de divergência de IP do Servidor DataDivas, visualizador remoto do config.ini, monitor de Certificado Digital A1, filtro de Alertas Críticos e modo local --info.',
+        tag: 'Novo',
+      },
+    ],
+  },
+  {
     version: 'v1.8.9 (EXE v1.4.2)',
     date: 'Novembro 2026',
     title: 'Conexão Direta Sem Popup no Cliente, Padrões Travados no Técnico & Múltiplos Técnicos Simultâneos',
     highlight:
       'Ocultação não-destrutiva da janela Permissões/Desconectar no cliente mantendo _cm IPC íntegro, travamento automático dos 4 padrões de exibição do técnico (Escala adaptada, Cursor remoto, Desativar som e Copiar/colar arquivos) e roteamento relay/share_rdp para múltiplas conexões simultâneas sem quedas.',
-    isCurrent: true,
     items: [
       {
         title: 'Conexão Silenciosa sem Janela de Permissões/Desconectar (Agente v1.4.2)',

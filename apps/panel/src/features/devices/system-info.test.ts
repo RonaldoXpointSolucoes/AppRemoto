@@ -4,6 +4,10 @@ import {
   resolveDeviceNetworkIps,
   resolveDeviceHardwareTelemetry,
   analyzeDeviceNetworkTopology,
+  analyzeAllDevicesNetworkTopology,
+  reconstructDataDivasConfigIni,
+  buildFixServerIpPowerShellCommand,
+  evaluateDeviceCriticalAlerts,
 } from './system-info';
 
 describe('parseSystemInfo', () => {
@@ -130,5 +134,64 @@ describe('parseSystemInfo', () => {
     ]);
     expect(isolatedAnalysis.status).toBe('isolated_router');
     expect(isolatedAnalysis.badgeLabel).toContain('Outro Roteador (192.168.1.x ≠ 192.168.0.x)');
+  });
+
+  it('detects server IP drift within the same CNPJ, reconstructs config.ini and evaluates critical alerts', () => {
+    const servidor = {
+      id: 'srv-10',
+      displayName: 'LOJA X - SERVIDOR',
+      hostname: 'SERVIDOR',
+      operatingSystem: 'Windows 11 Pro',
+      osVersion: '23H2 · IP 192.168.0.15',
+      datadivas: {
+        cnpj: '12.345.678/0001-90',
+        funcao: 'SERVIDOR',
+      },
+    };
+    const caixa = {
+      id: 'cx-01',
+      displayName: 'LOJA X - CAIXA 01',
+      hostname: 'CAIXA-01',
+      operatingSystem: 'Windows 10 Pro',
+      osVersion: '22H2 · IP 192.168.0.21',
+      datadivas: {
+        cnpj: '12.345.678/0001-90',
+        nomeFantasia: 'LOJA X',
+        funcao: 'CAIXA',
+        ipDataDivas: '192.168.0.10',
+        banco: '192.168.0.10:C:\\DataDivas\\DADOS.FDB',
+        bdStatus: 'INACESSIVEL (192.168.0.10)',
+        certificadoStatus: 'ALERTA: Vence em 7 dias (06/12/2026)',
+        discoUsoPct: '94%',
+        discoTotalGb: '120 GB',
+        discoUsadoGb: '113 GB',
+      },
+    };
+
+    const topoMap = analyzeAllDevicesNetworkTopology([servidor, caixa]);
+    const cxTopo = topoMap.get('cx-01')!;
+    expect(cxTopo.serverIpDrift).toEqual({
+      configuredIp: '192.168.0.10',
+      actualServerIp: '192.168.0.15',
+      serverDisplayName: 'LOJA X - SERVIDOR',
+      serverDeviceId: 'srv-10',
+    });
+
+    const iniText = reconstructDataDivasConfigIni(caixa);
+    expect(iniText).toContain('Fantasia=LOJA X');
+    expect(iniText).toContain('IPServidor=192.168.0.10');
+    expect(iniText).toContain('StatusConexaoBD=INACESSIVEL (192.168.0.10)');
+
+    const psFix = buildFixServerIpPowerShellCommand('192.168.0.10', '192.168.0.15');
+    expect(psFix).toContain('192\\.168\\.0\\.10');
+    expect(psFix).toContain('192.168.0.15');
+
+    const hw = resolveDeviceHardwareTelemetry(caixa);
+    const alerts = evaluateDeviceCriticalAlerts(caixa, hw, cxTopo, true);
+    const codes = alerts.map((a) => a.code);
+    expect(codes).toContain('SERVER_IP_DRIFT');
+    expect(codes).toContain('DB_UNREACHABLE');
+    expect(codes).toContain('CERT_EXPIRING');
+    expect(codes).toContain('DISK_CRITICAL');
   });
 });

@@ -242,7 +242,13 @@ export function createAppwriteServices(config: ApiConfig): TechnicianServices {
   const hbbsPeerStateCache = new Map<string, { online: boolean; checkedAt: number }>();
   let inflightHbbsBatch: Promise<void> | null = null;
 
-  async function resolveHbbsOnlineSet(rustdeskIds: string[], now: number): Promise<Set<string>> {
+  type HbbsPeerState = 'online' | 'offline' | 'unknown';
+
+  async function resolveHbbsPeerStates(
+    rustdeskIds: string[],
+    now: number,
+    forceFresh = false,
+  ): Promise<Map<string, HbbsPeerState>> {
     const cleanIds = Array.from(
       new Set(
         rustdeskIds
@@ -250,21 +256,26 @@ export function createAppwriteServices(config: ApiConfig): TechnicianServices {
           .filter((id) => /^[0-9]{6,16}$/.test(id)),
       ),
     );
-    if (cleanIds.length === 0) return new Set();
+    const states = new Map<string, HbbsPeerState>();
+    if (cleanIds.length === 0) return states;
 
-    const uncached = cleanIds.filter((id) => {
-      const entry = hbbsPeerStateCache.get(id);
-      return !entry || now - entry.checkedAt >= HBBS_ONLINE_CACHE_TTL_MS;
-    });
+    const uncached = forceFresh
+      ? cleanIds
+      : cleanIds.filter((id) => {
+          const entry = hbbsPeerStateCache.get(id);
+          return !entry || now - entry.checkedAt >= HBBS_ONLINE_CACHE_TTL_MS;
+        });
 
     if (uncached.length > 0) {
-      if (inflightHbbsBatch) {
+      if (!forceFresh && inflightHbbsBatch) {
         await inflightHbbsBatch.catch(() => {});
       }
-      const stillUncached = uncached.filter((id) => {
-        const entry = hbbsPeerStateCache.get(id);
-        return !entry || Date.now() - entry.checkedAt >= HBBS_ONLINE_CACHE_TTL_MS;
-      });
+      const stillUncached = forceFresh
+        ? cleanIds
+        : uncached.filter((id) => {
+            const entry = hbbsPeerStateCache.get(id);
+            return !entry || Date.now() - entry.checkedAt >= HBBS_ONLINE_CACHE_TTL_MS;
+          });
       if (stillUncached.length > 0) {
         const batchPromise = (async () => {
           const queried = await queryHbbsOnlineRaw(hbbsHost, hbbsPort, stillUncached);
@@ -278,7 +289,9 @@ export function createAppwriteServices(config: ApiConfig): TechnicianServices {
             }
           }
         })();
-        inflightHbbsBatch = batchPromise;
+        if (!forceFresh) {
+          inflightHbbsBatch = batchPromise;
+        }
         try {
           await batchPromise;
         } finally {
@@ -289,9 +302,24 @@ export function createAppwriteServices(config: ApiConfig): TechnicianServices {
       }
     }
 
-    const onlineSet = new Set<string>();
+    const maxKnownAgeMs = Math.max(HBBS_ONLINE_CACHE_TTL_MS * 3, 30_000);
+    const referenceNow = Date.now();
     for (const id of cleanIds) {
-      if (hbbsPeerStateCache.get(id)?.online) {
+      const entry = hbbsPeerStateCache.get(id);
+      if (entry && referenceNow - entry.checkedAt <= maxKnownAgeMs) {
+        states.set(id, entry.online ? 'online' : 'offline');
+      } else {
+        states.set(id, 'unknown');
+      }
+    }
+    return states;
+  }
+
+  async function resolveHbbsOnlineSet(rustdeskIds: string[], now: number): Promise<Set<string>> {
+    const states = await resolveHbbsPeerStates(rustdeskIds, now, false);
+    const onlineSet = new Set<string>();
+    for (const [id, state] of states) {
+      if (state === 'online') {
         onlineSet.add(id);
       }
     }
@@ -440,10 +468,15 @@ export function createAppwriteServices(config: ApiConfig): TechnicianServices {
         const seenMs = seenStr ? Date.parse(seenStr) : NaN;
         const rdId =
           typeof entry.data.rustdesk_id === 'string' ? entry.data.rustdesk_id.trim() : '';
-        const hbbsOnline = rdId ? Boolean(hbbsPeerStateCache.get(rdId)?.online) : false;
+        const hbbsEntry = rdId ? hbbsPeerStateCache.get(rdId) : undefined;
+        const hbbsOnline = Boolean(hbbsEntry?.online);
+        const hbbsExplicitlyOffline = hbbsEntry?.online === false;
         if (
           hbbsOnline ||
-          (Number.isFinite(seenMs) && now - seenMs >= -30_000 && now - seenMs <= 90_000)
+          (!hbbsExplicitlyOffline &&
+            Number.isFinite(seenMs) &&
+            now - seenMs >= -30_000 &&
+            now - seenMs <= 90_000)
         ) {
           onlineDevicesCount += 1;
         }
@@ -569,15 +602,16 @@ export function createAppwriteServices(config: ApiConfig): TechnicianServices {
     const rawSeenMs = Date.parse(rawSeenStr);
     const rustdeskId =
       typeof devEntry.data.rustdesk_id === 'string' ? devEntry.data.rustdesk_id.trim() : '';
+    const peerState = rustdeskId
+      ? ((await resolveHbbsPeerStates([rustdeskId], now)).get(rustdeskId) ?? 'unknown')
+      : 'unknown';
+    const isHbbsOnline = peerState === 'online';
+    const isHbbsExplicitlyOffline = peerState === 'offline';
     const withinAgentGrace =
+      !isHbbsExplicitlyOffline &&
       Number.isFinite(rawSeenMs) &&
       now - rawSeenMs >= -30_000 &&
       now - rawSeenMs <= AGENT_ONLINE_GRACE_MS;
-    let isHbbsOnline = false;
-    if (!withinAgentGrace && rustdeskId) {
-      const hbbsOnline = await resolveHbbsOnlineSet([rustdeskId], now);
-      isHbbsOnline = hbbsOnline.has(rustdeskId);
-    }
     if (!withinAgentGrace && !isHbbsOnline) return;
 
     const effectiveSeenAt =
@@ -1054,7 +1088,7 @@ export function createAppwriteServices(config: ApiConfig): TechnicianServices {
     async listAllDevices() {
       const docs = await baseCnpjNamingRepository.listAllDevices();
       const now = Date.now();
-      const hbbsOnline = await resolveHbbsOnlineSet(
+      const hbbsPeerStates = await resolveHbbsPeerStates(
         docs.map((d) => d.rustdeskId),
         now,
       );
@@ -1069,11 +1103,16 @@ export function createAppwriteServices(config: ApiConfig): TechnicianServices {
             ? memSeenStr
             : doc.lastSeenAt;
         const seenMs = lastSeenAt ? Date.parse(lastSeenAt) : NaN;
+        const rdTrimmed = doc.rustdeskId ? doc.rustdeskId.trim() : '';
+        const peerState = rdTrimmed ? (hbbsPeerStates.get(rdTrimmed) ?? 'unknown') : 'unknown';
+        const isHbbsOnline = peerState === 'online';
+        const isHbbsExplicitlyOffline = peerState === 'offline';
         const isOnline =
-          (Number.isFinite(seenMs) &&
+          isHbbsOnline ||
+          (!isHbbsExplicitlyOffline &&
+            Number.isFinite(seenMs) &&
             now - seenMs >= -30_000 &&
-            now - seenMs <= AGENT_ONLINE_GRACE_MS) ||
-          Boolean(doc.rustdeskId && hbbsOnline.has(doc.rustdeskId.trim()));
+            now - seenMs <= AGENT_ONLINE_GRACE_MS);
         if (isOnline && (!Number.isFinite(seenMs) || now - seenMs > 60_000)) {
           lastSeenAt = new Date(now - 15_000).toISOString();
         }
@@ -1387,7 +1426,7 @@ export function createAppwriteServices(config: ApiConfig): TechnicianServices {
           return { ...rec, enabled: true };
         });
 
-        const hbbsOnlineSet = await resolveHbbsOnlineSet(
+        const hbbsPeerStates = await resolveHbbsPeerStates(
           mergedInitial.map((rec) => rec.rustdeskId),
           now,
         );
@@ -1396,15 +1435,26 @@ export function createAppwriteServices(config: ApiConfig): TechnicianServices {
           hasMore: scanResult.hasMore,
           records: mergedInitial.map((rec) => {
             const seenMs = rec.lastSeenAt ? Date.parse(rec.lastSeenAt) : NaN;
+            const rdTrimmed = rec.rustdeskId ? rec.rustdeskId.trim() : '';
+            const peerState = rdTrimmed ? (hbbsPeerStates.get(rdTrimmed) ?? 'unknown') : 'unknown';
+            const isHbbsOnline = peerState === 'online';
+            const isHbbsExplicitlyOffline = peerState === 'offline';
+            const rustdeskOnlineMeta =
+              peerState === 'online'
+                ? { rustdeskOnline: true }
+                : peerState === 'offline'
+                  ? { rustdeskOnline: false }
+                  : {};
             const withinAgentGrace =
+              !isHbbsExplicitlyOffline &&
               Number.isFinite(seenMs) &&
               now - seenMs >= -30_000 &&
               now - seenMs <= AGENT_ONLINE_GRACE_MS;
-            const isHbbsOnline = Boolean(
-              rec.rustdeskId && hbbsOnlineSet.has(rec.rustdeskId.trim()),
-            );
             if (!withinAgentGrace && !isHbbsOnline) {
-              return rec;
+              return {
+                ...rec,
+                ...rustdeskOnlineMeta,
+              };
             }
             const effectiveSeenAt =
               rec.lastSeenAt &&
@@ -1435,6 +1485,7 @@ export function createAppwriteServices(config: ApiConfig): TechnicianServices {
               ...rec,
               enabled: true,
               lastSeenAt: effectiveSeenAt,
+              ...rustdeskOnlineMeta,
             };
           }),
         };
@@ -1466,6 +1517,12 @@ export function createAppwriteServices(config: ApiConfig): TechnicianServices {
       audit: auditRepository,
       encryptionKey: config.masterEncryptionKey,
       keyVersion: config.encryptionKeyVersion,
+      checkRustDeskPeerOnline: async (rustdeskId) => {
+        const clean = rustdeskId.trim();
+        if (!/^[0-9]{6,16}$/.test(clean)) return 'unknown';
+        const states = await resolveHbbsPeerStates([clean], Date.now(), true);
+        return states.get(clean) ?? 'unknown';
+      },
     }),
     cursorSecret: Buffer.from(
       hkdfSync(

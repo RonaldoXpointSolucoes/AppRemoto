@@ -28,6 +28,7 @@ interface Dependencies {
   keyVersion: number;
   guard?: Pick<HeartbeatTokenRepository, 'beginHeartbeatGuard' | 'endHeartbeatGuard'>;
   now?: () => Date;
+  checkRustDeskPeerOnline?: (rustdeskId: string) => Promise<'online' | 'offline' | 'unknown'>;
 }
 const denied = () => new OperatorSetupDenied('Access denied');
 const unavailable = () => new Error('Setup unavailable');

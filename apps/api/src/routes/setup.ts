@@ -16,7 +16,7 @@ export function registerSetupRoutes(app: FastifyInstance, authenticate: Authenti
     try { return await action(); }
     catch (error) {
       if (error instanceof DeviceToolError) return reply.code(error.statusCode).send({ error: {
-        code: error.code, message: 'Device operation unavailable' } });
+        code: error.code, message: error.publicMessage ?? 'Device operation unavailable' } });
       const denied = error instanceof OperatorSetupDenied;
       return reply.code(denied ? 403 : 503).send({ error: { code: denied ? 'ACCESS_DENIED' : 'SETUP_UNAVAILABLE',
         message: denied ? 'Access denied' : 'Setup unavailable' } });

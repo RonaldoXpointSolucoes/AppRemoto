@@ -4,7 +4,7 @@ import type { ConnectionHistoryEvent, ConnectionMode } from '@appremoto/contract
 export type ConnectionLogEvent = Omit<ConnectionHistoryEvent, 'stage' | 'code' | 'source'> & {
   stage: string; code: string; source: 'api' | 'browser' | 'operator' | 'local';
 };
-const codes = new Set(['LAUNCH_AUTHORIZED', 'ACCESS_DENIED', 'DEVICE_OFFLINE', 'HEARTBEAT_UNCONFIRMED',
+const codes = new Set(['LAUNCH_AUTHORIZED', 'ACCESS_DENIED', 'DEVICE_OFFLINE', 'RUSTDESK_PEER_OFFLINE', 'HEARTBEAT_UNCONFIRMED',
   'INVALID_RUSTDESK_ID', 'CREDENTIAL_UNAVAILABLE', 'CONNECT_UNAVAILABLE', 'BROWSER_LAUNCH_REQUESTED',
   'BROWSER_LAUNCH_FAILED', 'APP_NOT_OPENED', 'OPERATOR_SESSION_CONFIRMED', 'OPERATOR_SESSION_FAILED',
   'NETWORK_ERROR', 'SESSION_EXPIRED', 'REQUEST_FAILED', 'INVALID_API_RESPONSE', 'AUTHORIZATION_REQUESTED',

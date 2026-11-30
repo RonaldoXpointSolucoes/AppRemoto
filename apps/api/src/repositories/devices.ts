@@ -14,6 +14,7 @@ export interface DeviceRecord {
   rustdeskVersion: string | null;
   lastSeenAt: string | null;
   publicIp?: string | null;
+  rustdeskOnline?: boolean;
   enabled: boolean;
   notes?: string | null;
 }

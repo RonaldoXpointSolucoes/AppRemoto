@@ -141,3 +141,49 @@ it('renders DataDivas client information extracted from C:\\DataDivas\\config.in
   expect(screen.getByText('192.168.0.3 (RONALDO-ASUS)')).toBeInTheDocument();
   expect(screen.getByText('192.168.0.250')).toBeInTheDocument();
 });
+
+it('displays explicit RustDesk XPoint server offline diagnostic when agent is online but peer is unreachable on hbbs', async () => {
+  const client = new QueryClient();
+  const deviceWithOfflinePeer: DeviceView = {
+    ...device,
+    rustdeskOnline: false,
+  };
+  const service = {
+    getOrganizations: vi.fn(),
+    getDevices: vi.fn(),
+    expireSession: vi.fn(),
+    getDeviceDetails: vi.fn().mockResolvedValue({
+      device: deviceWithOfflinePeer,
+      notes: 'Andar 2',
+      diagnostics: {
+        agentOnline: true,
+        heartbeatConfirmed: true,
+        rustdeskIdValid: true,
+        credentialAvailable: true,
+        rustdeskOnline: false,
+      },
+    }),
+    getConnectionHistory: vi.fn().mockResolvedValue({ events: [] }),
+    updateDevice: vi.fn(),
+    connectDevice: vi.fn(),
+    recordConnectionEvent: vi.fn(),
+  };
+
+  render(
+    <QueryClientProvider client={client}>
+      <DeviceTools
+        device={deviceWithOfflinePeer}
+        service={service}
+        canConnect
+        canManage
+        events={[]}
+        onEvent={vi.fn()}
+        onClose={vi.fn()}
+        onSaved={vi.fn()}
+      />
+    </QueryClientProvider>,
+  );
+
+  await screen.findByText(/RustDesk offline no servidor XPoint/i);
+  expect(screen.getByRole('alert')).toHaveTextContent(/não está acessível no servidor XPoint/i);
+});

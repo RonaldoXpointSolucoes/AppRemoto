@@ -329,6 +329,27 @@ export interface NetworkPeerSummary {
   relation: 'same_router' | 'different_router' | 'unknown_lan';
 }
 
+export interface ServerIpDriftInfo {
+  configuredIp: string;
+  actualServerIp: string;
+  serverDisplayName: string;
+  serverDeviceId: string;
+}
+
+export interface DeviceCriticalAlert {
+  code:
+    | 'SERVER_IP_DRIFT'
+    | 'DB_UNREACHABLE'
+    | 'CERT_EXPIRING'
+    | 'DISK_CRITICAL'
+    | 'RAM_CRITICAL'
+    | 'ISOLATED_ROUTER'
+    | 'SERVER_OFFLINE';
+  label: string;
+  severity: 'critical' | 'warning';
+  detail: string;
+}
+
 export interface DeviceNetworkTopologyAnalysis {
   status: 'same_router' | 'isolated_router' | 'single_router' | 'no_lan_ip';
   localIp: string | null;
@@ -340,6 +361,7 @@ export interface DeviceNetworkTopologyAnalysis {
   connectionType: string | null;
   configuredServerIp: string | null;
   serverSubnetMismatch: boolean;
+  serverIpDrift?: ServerIpDriftInfo | null;
   badgeLabel: string;
   summaryTitle: string;
   summaryDescription: string;
@@ -573,6 +595,7 @@ export function analyzeAllDevicesNetworkTopology<
       redeSubrede?: string;
       redeGateway?: string;
       redeTipo?: string;
+      funcao?: string;
     } | null;
   },
 >(allDevices: readonly T[]): Map<string, DeviceNetworkTopologyAnalysis> {
@@ -681,6 +704,28 @@ export function analyzeAllDevicesNetworkTopology<
     const sameRouterPeers = peers.filter((p) => p.relation === 'same_router');
     const differentRouterPeers = peers.filter((p) => p.relation === 'different_router');
 
+    const isTargetServer =
+      target.datadivas?.funcao?.toUpperCase() === 'SERVIDOR' ||
+      /\b(SERVIDOR|SRV|SERVER)\b/i.test(`${target.displayName} ${target.hostname}`);
+
+    let serverIpDrift: ServerIpDriftInfo | null = null;
+    if (!isTargetServer && configuredServerIp && configuredServerIp !== '127.0.0.1') {
+      for (const peerNode of peerMap.values()) {
+        const peerIsServer =
+          peerNode.dev.datadivas?.funcao?.toUpperCase() === 'SERVIDOR' ||
+          /\b(SERVIDOR|SRV|SERVER)\b/i.test(`${peerNode.dev.displayName} ${peerNode.dev.hostname}`);
+        if (peerIsServer && peerNode.localIp && peerNode.localIp !== configuredServerIp) {
+          serverIpDrift = {
+            configuredIp: configuredServerIp,
+            actualServerIp: peerNode.localIp,
+            serverDisplayName: peerNode.dev.displayName,
+            serverDeviceId: peerNode.dev.id,
+          };
+          break;
+        }
+      }
+    }
+
     if (!localIp || !subnetPrefix) {
       result.set(target.id, {
         status: 'no_lan_ip',
@@ -693,6 +738,7 @@ export function analyzeAllDevicesNetworkTopology<
         connectionType,
         configuredServerIp,
         serverSubnetMismatch: false,
+        serverIpDrift,
         badgeLabel:
           peers.length > 0
             ? `📡 Rede: s/ IP Local (${peers.length + 1} PCs no grupo)`
@@ -728,6 +774,7 @@ export function analyzeAllDevicesNetworkTopology<
         connectionType,
         configuredServerIp,
         serverSubnetMismatch,
+        serverIpDrift,
         badgeLabel: `⚠️ Outro Roteador (${subnetPrefix}.x ≠ ${conflictSubnetShort})`,
         summaryTitle: 'Alerta de Isolamento de Rede (Roteadores / Sub-redes Diferentes)',
         summaryDescription: `Esta máquina está na faixa ${subnetPrefix}.x (Roteador ${gatewayIp}), enquanto ${conflictTarget} está em outra faixa de rede. Máquinas em roteadores/sub-redes diferentes não se enxergam na rede local.`,
@@ -751,7 +798,10 @@ export function analyzeAllDevicesNetworkTopology<
         connectionType,
         configuredServerIp,
         serverSubnetMismatch: false,
-        badgeLabel: `🔗 Mesma Rede (${subnetPrefix}.x · ${totalSame} PCs)`,
+        serverIpDrift,
+        badgeLabel: serverIpDrift
+          ? `⚠️ IP Servidor Mudou (${serverIpDrift.configuredIp} → ${serverIpDrift.actualServerIp})`
+          : `🔗 Mesma Rede (${subnetPrefix}.x · ${totalSame} PCs)`,
         summaryTitle: `Todas as ${totalSame} máquinas na Mesma Rede Local (${subnetPrefix}.x)`,
         summaryDescription: `Este computador e mais ${sameRouterPeers.length} máquina(s) deste local estão conectados na mesma faixa de roteador (${subnetCidr} · Gateway ${gatewayIp}) e se enxergam normalmente na LAN.`,
         peers,
@@ -772,7 +822,10 @@ export function analyzeAllDevicesNetworkTopology<
       connectionType,
       configuredServerIp,
       serverSubnetMismatch: false,
-      badgeLabel: `📡 Roteador: ${subnetPrefix}.x (GW ${gatewayIp})`,
+      serverIpDrift,
+      badgeLabel: serverIpDrift
+        ? `⚠️ IP Servidor Mudou (${serverIpDrift.configuredIp} → ${serverIpDrift.actualServerIp})`
+        : `📡 Roteador: ${subnetPrefix}.x (GW ${gatewayIp})`,
       summaryTitle: `Sub-rede Local ${subnetCidr} (Roteador ${gatewayIp})`,
       summaryDescription: `Máquina operando na faixa local ${subnetPrefix}.x com gateway padrão ${gatewayIp}${connectionType ? ` via ${connectionType}` : ''}.`,
       peers,
@@ -782,6 +835,153 @@ export function analyzeAllDevicesNetworkTopology<
   }
 
   return result;
+}
+
+export function buildFixServerIpPowerShellCommand(oldIp: string, newIp: string): string {
+  const safeOld = oldIp.replace(/[^0-9.]/g, '');
+  const safeNew = newIp.replace(/[^0-9.]/g, '');
+  return `Copy-Item "C:\\DataDivas\\config.ini" "C:\\DataDivas\\config.ini.bak" -Force; (Get-Content "C:\\DataDivas\\config.ini") -replace '${safeOld.replace(/\./g, '\\.')}', '${safeNew}' | Set-Content "C:\\DataDivas\\config.ini" -Force`;
+}
+
+export function reconstructDataDivasConfigIni(dev: {
+  displayName: string;
+  hostname: string;
+  datadivas?: {
+    nomeFantasia?: string;
+    razaoSocial?: string;
+    cnpj?: string;
+    ie?: string;
+    serial?: string;
+    endereco?: string;
+    cidade?: string;
+    uf?: string;
+    nomeMaq?: string;
+    ipMaq?: string;
+    ipDataDivas?: string;
+    banco?: string;
+    funcao?: string;
+    bdStatus?: string;
+    certificadoStatus?: string;
+  } | null;
+}): string {
+  const dd = dev.datadivas;
+  if (!dd) {
+    return `; C:\\DataDivas\\config.ini ainda não reportado por ${dev.displayName} (${dev.hostname})`;
+  }
+  const lines = [
+    `; ============================================================`,
+    `; ESPELHO REMOTO: C:\\DataDivas\\config.ini (${dev.displayName})`,
+    `; Hostname Windows: ${dev.hostname}${dd.funcao ? ` | Função: ${dd.funcao}` : ''}`,
+    `; ============================================================`,
+    `[EMPRESA]`,
+    `Fantasia=${dd.nomeFantasia || ''}`,
+    `RazaoSocial=${dd.razaoSocial || ''}`,
+    `CNPJ=${dd.cnpj || ''}`,
+    `IE=${dd.ie || ''}`,
+    `Serial=${dd.serial || ''}`,
+    `Endereco=${dd.endereco || ''}`,
+    `Cidade=${dd.cidade || ''}`,
+    `UF=${dd.uf || ''}`,
+    ``,
+    `[REDE_E_BANCO]`,
+    `Estacao=${dd.nomeMaq || dev.hostname}`,
+    `IPMaq=${dd.ipMaq || ''}`,
+    `IPServidor=${dd.ipDataDivas || ''}`,
+    `Banco=${dd.banco || ''}`,
+  ];
+  if (dd.bdStatus || dd.certificadoStatus) {
+    lines.push(``, `[DIAGNOSTICO_AGENTE_XPOINT]`);
+    if (dd.bdStatus) lines.push(`StatusConexaoBD=${dd.bdStatus}`);
+    if (dd.certificadoStatus) lines.push(`CertificadoDigitalA1=${dd.certificadoStatus}`);
+  }
+  return lines.join('\n');
+}
+
+export function evaluateDeviceCriticalAlerts(
+  dev: {
+    displayName: string;
+    hostname: string;
+    datadivas?: {
+      funcao?: string;
+      bdStatus?: string;
+      certificadoStatus?: string;
+    } | null;
+  },
+  hw: DeviceHardwareTelemetry,
+  netTopo: DeviceNetworkTopologyAnalysis,
+  isOnline: boolean,
+): DeviceCriticalAlert[] {
+  const alerts: DeviceCriticalAlert[] = [];
+
+  if (netTopo.serverIpDrift) {
+    alerts.push({
+      code: 'SERVER_IP_DRIFT',
+      label: `⚠️ IP Servidor Mudou (${netTopo.serverIpDrift.configuredIp} → ${netTopo.serverIpDrift.actualServerIp})`,
+      severity: 'critical',
+      detail: `O config.ini aponta para ${netTopo.serverIpDrift.configuredIp}, mas o ${netTopo.serverIpDrift.serverDisplayName} está no IP ${netTopo.serverIpDrift.actualServerIp}.`,
+    });
+  }
+
+  const bdSt = (dev.datadivas?.bdStatus || '').toUpperCase();
+  if (bdSt.startsWith('INACESSIVEL') || bdSt.startsWith('OFFLINE')) {
+    alerts.push({
+      code: 'DB_UNREACHABLE',
+      label: `🚨 Banco Inacessível`,
+      severity: 'critical',
+      detail: `Falha ao conectar na porta do Servidor DataDivas: ${dev.datadivas?.bdStatus}`,
+    });
+  }
+
+  const certSt = (dev.datadivas?.certificadoStatus || '').toUpperCase();
+  if (certSt.startsWith('VENCIDO') || certSt.startsWith('ALERTA')) {
+    alerts.push({
+      code: 'CERT_EXPIRING',
+      label: certSt.startsWith('VENCIDO') ? '🔑 Certificado A1 Vencido' : '🔑 Certificado A1 Vencendo',
+      severity: certSt.startsWith('VENCIDO') ? 'critical' : 'warning',
+      detail: dev.datadivas?.certificadoStatus || 'Verificar certificado digital A1',
+    });
+  }
+
+  if (hw.disk.usagePct !== null && hw.disk.usagePct >= 90) {
+    alerts.push({
+      code: 'DISK_CRITICAL',
+      label: `💾 Disco Crítico (${hw.disk.usagePct}%)`,
+      severity: hw.disk.usagePct >= 95 ? 'critical' : 'warning',
+      detail: `Armazenamento quase cheio (${hw.disk.detailLabel}). Use "Limpar Temporários" em 1 clique.`,
+    });
+  }
+
+  if (hw.ram.usagePct !== null && hw.ram.usagePct >= 92) {
+    alerts.push({
+      code: 'RAM_CRITICAL',
+      label: `⚡ RAM Crítica (${hw.ram.usagePct}%)`,
+      severity: 'warning',
+      detail: `Memória RAM em uso elevado (${hw.ram.detailLabel}).`,
+    });
+  }
+
+  if (netTopo.status === 'isolated_router') {
+    alerts.push({
+      code: 'ISOLATED_ROUTER',
+      label: `📡 Roteador / Sub-rede Isolada`,
+      severity: 'warning',
+      detail: netTopo.summaryDescription,
+    });
+  }
+
+  const isServerRole =
+    dev.datadivas?.funcao?.toUpperCase() === 'SERVIDOR' ||
+    /\b(SERVIDOR|SRV)\b/i.test(`${dev.displayName} ${dev.hostname}`);
+  if (isServerRole && !isOnline) {
+    alerts.push({
+      code: 'SERVER_OFFLINE',
+      label: `🔌 Servidor Offline`,
+      severity: 'critical',
+      detail: `Este computador é um SERVIDOR e está Offline no momento.`,
+    });
+  }
+
+  return alerts;
 }
 
 

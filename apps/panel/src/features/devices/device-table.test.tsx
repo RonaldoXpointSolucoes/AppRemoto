@@ -353,7 +353,7 @@ describe('DeviceDirectory', () => {
   it('opens the release notes modal when clicking the version number button', async () => {
     renderDirectory(service());
     await screen.findAllByText('Recepcao 01');
-    const versionButtons = screen.getAllByRole('button', { name: /Ver novidades da versão v1\.8\./i });
+    const versionButtons = screen.getAllByRole('button', { name: /Ver novidades da versão v\d+\.\d+\.\d+/i });
     expect(versionButtons.length).toBeGreaterThan(0);
     await userEvent.click(versionButtons[0]);
     const dialog = await screen.findByRole('dialog', { name: /Novidades da Plataforma/i });
@@ -976,6 +976,29 @@ describe('DeviceDirectory', () => {
     expect(renderedTitles).toHaveLength(1);
     expect(document.querySelectorAll('.tv-id-text')).toHaveLength(1);
     expect(screen.getAllByText(/Joao Marcos/i).length).toBeGreaterThan(0);
+  });
+
+  it('shows warning status Sem RustDesk instead of pure green Online when agent is online but rustdeskOnline is false', async () => {
+    renderDirectory(
+      service({
+        getDevices: vi.fn().mockResolvedValue({
+          devices: [
+            device({
+              id: 'dev-luilson',
+              displayName: 'LUILSON',
+              hostname: 'MarketingEditor',
+              rustdeskId: '108757888',
+              status: 'ONLINE',
+              rustdeskOnline: false,
+            }),
+          ],
+          nextCursor: null,
+        }),
+      }),
+    );
+
+    await screen.findAllByText('LUILSON');
+    expect(screen.getByText('Sem RustDesk')).toBeInTheDocument();
   });
 });
 

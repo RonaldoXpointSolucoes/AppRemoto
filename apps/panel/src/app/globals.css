@@ -814,8 +814,16 @@ button, a, input, select { outline-offset: 3px; }
   justify-content: center;
 }
 
+.connection-feedback-card .connection-feedback-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
 .connection-feedback-card .connection-outcomes {
   display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
   justify-content: flex-end;
 }
 
@@ -871,7 +879,7 @@ button, a, input, select { outline-offset: 3px; }
 .device-value { min-width: 0; overflow-wrap: anywhere; word-break: break-word; }
 .device-status { display: inline-flex; align-items: center; gap: 6px; font-size: 0.75rem; font-weight: 800; }
 .device-status::before { width: 8px; height: 8px; border-radius: 50%; background: currentColor; content: ''; }
-.status-online { color: var(--success); }.status-offline { color: var(--text-muted); }.status-refreshing { color: var(--warning); }.status-unavailable { color: var(--danger); }
+.status-online { color: var(--success); }.status-rustdesk-offline { color: var(--warning); }.status-offline { color: var(--text-muted); }.status-refreshing { color: var(--warning); }.status-unavailable { color: var(--danger); }
 .device-records { display: none; }
 .device-state { display: grid; min-height: 180px; place-content: center; justify-items: center; gap: 14px; padding: 24px; color: var(--text-muted); background: var(--surface); border: 1px solid var(--border); border-radius: 6px; text-align: center; }
 .device-state p { margin: 0; }.error-state { color: var(--danger); }
@@ -3020,6 +3028,17 @@ button, a, input, select { outline-offset: 3px; }
 .tv-pill-status.status-online .tv-pill-dot {
   background: #10b981;
   box-shadow: 0 0 6px rgba(16, 185, 129, 0.75);
+}
+
+.tv-pill-status.status-warning {
+  background: rgba(245, 158, 11, 0.16);
+  color: #fbbf24;
+  border: 1px solid rgba(245, 158, 11, 0.42);
+}
+
+.tv-pill-status.status-warning .tv-pill-dot {
+  background: #f59e0b;
+  box-shadow: 0 0 6px rgba(245, 158, 11, 0.75);
 }
 
 .tv-pill-status.status-offline {
@@ -7794,6 +7813,17 @@ button, a, input, select { outline-offset: 3px; }
   box-shadow: 0 0 6px rgba(16, 185, 129, 0.85);
 }
 
+[data-theme="light"] .tv-pill-status.status-warning {
+  background: linear-gradient(135deg, #fef3c7 0%, #fde68a 100%);
+  color: #92400e;
+  border: 1px solid #f59e0b;
+}
+
+[data-theme="light"] .tv-pill-status.status-warning .tv-pill-dot {
+  background: #d97706;
+  box-shadow: 0 0 6px rgba(245, 158, 11, 0.75);
+}
+
 /* Status Inline Visível no Mobile */
 .tv-mobile-inline-status {
   display: none;
@@ -7805,6 +7835,10 @@ button, a, input, select { outline-offset: 3px; }
 
 .tv-mobile-inline-status.online {
   color: #10b981;
+}
+
+.tv-mobile-inline-status.warning {
+  color: #f59e0b;
 }
 
 .tv-mobile-inline-status.offline {

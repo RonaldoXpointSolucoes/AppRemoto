@@ -330,7 +330,7 @@ export function GenericInstallerDownload({ service, onSessionExpired }: { servic
 
   return <section className="automatic-setup" aria-labelledby="generic-setup-title">
     <div className="setup-introduction">
-      <p className="eyebrow">Instalador completo 1.4.2 · Windows 10/11 (64 e 32 bits) & Windows 7 · Hospedagem 100% Coolify & Google Drive</p>
+      <p className="eyebrow">Instalador completo 1.4.3 · Windows 10/11 (64 e 32 bits) & Windows 7 · Hospedagem 100% Coolify & Google Drive</p>
       <h1 id="generic-setup-title">Um instalador para todos os computadores.</h1>
       <p>Baixe uma vez e use o mesmo arquivo nos computadores dos clientes. Se o RustDesk já estiver instalado, ele aplica os padrões da XPoint. Se não estiver, instala tudo com interface moderna de alta confiança, lê automaticamente os dados do <code>C:\DataDivas\config.ini</code> e sugere a função e numeração sequencial por CNPJ sem alterar o nome do computador no Windows.</p>
     </div>
@@ -343,7 +343,7 @@ export function GenericInstallerDownload({ service, onSessionExpired }: { servic
       <div className="installer-options-section">
         <div className="installer-options-header">
           <h2 className="installer-options-title">Opções de Download por Sistema Operacional</h2>
-          <span className="installer-version-pill">EXE v1.4.2 · Coolify Direct + Google Drive</span>
+          <span className="installer-version-pill">EXE v1.4.3 · Coolify Direct + Google Drive</span>
         </div>
         <ul className="installer-options-list" aria-label="Lista de instaladores disponíveis">
           <li className="installer-option-card installer-option-recommended">
@@ -352,7 +352,7 @@ export function GenericInstallerDownload({ service, onSessionExpired }: { servic
                 <span className="installer-badge installer-badge-emerald">
                   <Monitor aria-hidden="true" size={13} /> Recomendado · 64 bits (x64)
                 </span>
-                <span className="installer-badge installer-badge-neutral">EXE v1.4.2</span>
+                <span className="installer-badge installer-badge-neutral">EXE v1.4.3</span>
                 <span className="installer-badge installer-badge-neutral">30,9 MB</span>
                 <span className="installer-badge installer-badge-neutral">RustDesk 1.4.9</span>
               </div>
@@ -383,7 +383,7 @@ export function GenericInstallerDownload({ service, onSessionExpired }: { servic
                 <span className="installer-badge installer-badge-amber">
                   <ShieldCheck aria-hidden="true" size={13} /> Windows 7 (32 e 64 bits)
                 </span>
-                <span className="installer-badge installer-badge-neutral">EXE v1.4.2</span>
+                <span className="installer-badge installer-badge-neutral">EXE v1.4.3</span>
                 <span className="installer-badge installer-badge-neutral">18,6 MB</span>
                 <span className="installer-badge installer-badge-neutral">RustDesk 1.4.9 Sciter</span>
               </div>
@@ -410,7 +410,7 @@ export function GenericInstallerDownload({ service, onSessionExpired }: { servic
                 <span className="installer-badge installer-badge-cyan">
                   <Cpu aria-hidden="true" size={13} /> Sistemas 32 bits (x86)
                 </span>
-                <span className="installer-badge installer-badge-neutral">EXE v1.4.2</span>
+                <span className="installer-badge installer-badge-neutral">EXE v1.4.3</span>
                 <span className="installer-badge installer-badge-neutral">18,6 MB</span>
                 <span className="installer-badge installer-badge-neutral">RustDesk 1.4.9 x86</span>
               </div>
@@ -440,8 +440,8 @@ export function GenericInstallerDownload({ service, onSessionExpired }: { servic
             <strong>Dados do Último Update & Armazenamento</strong>
           </div>
           <ul className="installer-meta-list">
-            <li><span>Versão do Instalador (EXE):</span> <strong>v1.4.2 (Build Produção)</strong></li>
-            <li><span>Versão da Plataforma:</span> <strong>v1.8.9</strong></li>
+            <li><span>Versão do Instalador (EXE):</span> <strong>v1.4.3 (Build Produção)</strong></li>
+            <li><span>Versão da Plataforma:</span> <strong>v1.9.0</strong></li>
             <li><span>Infraestrutura de Download:</span> <strong>Coolify Direct + Espelho Google Drive (Sem Vercel)</strong></li>
             <li><span>Motor RustDesk Embutido:</span> <strong>v1.4.9 (Servidor XPoint Pré-configurado)</strong></li>
             <li><span>Arquiteturas Homologadas:</span> <strong>Win 10/11 (x64), Win 7 (32/64 bits) e PC 32 bits (x86)</strong></li>
@@ -460,7 +460,7 @@ export function GenericInstallerDownload({ service, onSessionExpired }: { servic
               {gdriveStatus?.storageQuota ? ` · Espaço: ${gdriveStatus.storageQuota.usedGb} GB usados${gdriveStatus.storageQuota.totalGb ? ` de ${gdriveStatus.storageQuota.totalGb} GB` : ''}` : ''}
             </p>
             <div className="flex flex-wrap gap-2 items-center text-xs opacity-90">
-              <span className="inline-flex items-center gap-1"><FolderTree size={13} /> <code>AppRemoto-XPoint/01-Instaladores-Publicos/v1.4.2/</code></span>
+              <span className="inline-flex items-center gap-1"><FolderTree size={13} /> <code>AppRemoto-XPoint/01-Instaladores-Publicos/v1.4.3/</code></span>
               <span className="inline-flex items-center gap-1"><Globe size={13} /> Links públicos (<code>anyone: reader</code>)</span>
             </div>
             {mirrorEntries.length > 0 && (
@@ -493,19 +493,25 @@ export function GenericInstallerDownload({ service, onSessionExpired }: { servic
       <div className="installer-release-card">
         <div className="installer-release-card-header">
           <Sparkles aria-hidden="true" size={16} className="text-cyan-400" />
-          <strong>O Que Há de Novo na v1.8.9 (Silêncio CM, Padrões Travados &amp; Multi-Conexões)</strong>
+          <strong>O Que Há de Novo na v1.9.0 (Presença Real HBBS, Preflight &amp; Auto-Cura RustDesk EXE v1.4.3)</strong>
         </div>
         <ul className="installer-whatsnew-list">
           <li>
             <CheckCircle2 aria-hidden="true" size={15} className="installer-check-icon" />
             <div>
-              <strong>Conexão Silenciosa sem Janela de Desconectar (EXE v1.4.2):</strong> O agente Windows agora oculta instantaneamente a janela flutuante de Permissões/Desconectar no cliente mantendo o IPC íntegro em segundo plano.
+              <strong>Status Real &amp; Preflight HBBS na Conexão (v1.9.0):</strong> A API e o painel agora cruzam o heartbeat com o estado real no servidor RustDesk (<code>179.199.142.157:21115</code>), evitando falso "Online" por 5 minutos e explicando com clareza falhas como <code>RUSTDESK_PEER_OFFLINE</code> antes de abrir o aplicativo.
             </div>
           </li>
           <li>
             <CheckCircle2 aria-hidden="true" size={15} className="installer-check-icon" />
             <div>
-              <strong>Padrões Travados do Técnico &amp; Múltiplos Técnicos Simultâneos:</strong> Escala adaptada, Mostrar cursor remoto, Desativar som, Copiar/colar arquivos e <code>force-always-relay</code> + <code>share_rdp=true</code> permitem 2–3 técnicos conectados juntos sem quedas.
+              <strong>Auto-Cura Contínua do Serviço RustDesk (EXE v1.4.3):</strong> O serviço <code>XPointRemoteAgent</code> agora monitora e reinicia automaticamente o serviço Windows <code>RustDesk</code> caso pare/trave após suspensão ou reinicialização.
+            </div>
+          </li>
+          <li>
+            <CheckCircle2 aria-hidden="true" size={15} className="installer-check-icon" />
+            <div>
+              <strong>Suíte de Ferramentas para o Time Técnico (EXE v1.4.3):</strong> Comandos em 1 clique (Destravar Spooler de Impressão, Sincronizar Hora Oficial SEFAZ/NTP, Reiniciar Banco Firebird/SQL e Limpar Temporários), Detector de Troca de IP do Servidor DataDivas, Espelho Remoto do <code>config.ini</code>, Monitor de Certificado Digital A1, Filtro de Alertas Críticos e Modo Diagnóstico Local (<code>--info</code>).
             </div>
           </li>
         </ul>

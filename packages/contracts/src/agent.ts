@@ -8,6 +8,10 @@ export const SafeRemoteCommandActionSchema = z.enum([
   'TURN_OFF_SCREEN',
   'FLUSH_DNS',
   'SYNC_TELEMETRY',
+  'RESTART_SPOOLER',
+  'SYNC_TIME_NTP',
+  'RESTART_DB_SERVICE',
+  'CLEAN_TEMP',
 ]);
 export type SafeRemoteCommandAction = z.infer<typeof SafeRemoteCommandActionSchema>;
 
@@ -43,6 +47,8 @@ export const DataDivasInfoSchema = z.object({
   redeSubrede: optField(48),
   redeGateway: optField(48),
   redeTipo: optField(32),
+  bdStatus: optField(64),
+  certificadoStatus: optField(96),
   comandoPendente: optField(32),
   comandoId: optField(64),
   comandoSolicitadoEm: optField(64),

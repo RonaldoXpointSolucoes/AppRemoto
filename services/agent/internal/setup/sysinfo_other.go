@@ -18,3 +18,5 @@ func EnrichDataDivasWithTelemetry(info *api.DataDivasInfo) *api.DataDivasInfo {
 func ExecuteSafeRemoteCommand(action string) (status string, resultMsg string) {
 	return "EXECUTADO", "OK"
 }
+
+func ShowLocalSupportDialog() {}

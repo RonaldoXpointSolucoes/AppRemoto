@@ -151,6 +151,12 @@ export function mergeDuplicateDeviceViews(a: DeviceView, b: DeviceView): DeviceV
   const requiresAccessPassword = Boolean(primary.requiresAccessPassword || secondary.requiresAccessPassword);
   const adminOnlyAccess = Boolean(primary.adminOnlyAccess || secondary.adminOnlyAccess);
   const customDisplayName = Boolean(primary.customDisplayName || secondary.customDisplayName);
+  const mergedRustdeskOnline =
+    primary.rustdeskOnline === true || secondary.rustdeskOnline === true
+      ? true
+      : primary.rustdeskOnline === false || secondary.rustdeskOnline === false
+        ? false
+        : undefined;
 
   return DeviceViewSchema.parse({
     ...primary,
@@ -163,6 +169,7 @@ export function mergeDuplicateDeviceViews(a: DeviceView, b: DeviceView): DeviceV
     ...(mergedPublicIp ? { publicIp: mergedPublicIp } : {}),
     enabled: Boolean(primary.enabled || secondary.enabled),
     status: mergedStatus,
+    ...(mergedRustdeskOnline !== undefined ? { rustdeskOnline: mergedRustdeskOnline } : {}),
     ...(mergedDataDivas ? { datadivas: mergedDataDivas } : {}),
     ...(mergedNotes ? { notes: mergedNotes } : {}),
     ...(requiresAccessPassword ? { requiresAccessPassword: true } : {}),
@@ -216,6 +223,7 @@ function viewOf(record: DeviceRecord, organizationName: string, snapshotTime: st
     ...(record.publicIp ? { publicIp: record.publicIp } : {}),
     enabled: record.enabled,
     status: online ? 'ONLINE' : 'OFFLINE',
+    ...(typeof record.rustdeskOnline === 'boolean' ? { rustdeskOnline: record.rustdeskOnline } : {}),
     ...(datadivas ? { datadivas } : {}),
     ...(cleanNotes ? { notes: cleanNotes } : {}),
     ...(policy.requiresAccessPassword ? { requiresAccessPassword: true } : {}),

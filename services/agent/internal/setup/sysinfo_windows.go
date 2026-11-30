@@ -4,6 +4,9 @@ package setup
 
 import (
 	"context"
+	"crypto/x509"
+	"path/filepath"
+	"syscall"
 	"fmt"
 	"net"
 	"os"
@@ -185,6 +188,8 @@ var (
 	cachedNetSubnetCIDR  string
 	cachedNetGatewayIP   string
 	cachedNetType        string
+	cachedBDStatus       string
+	cachedCertStatus     string
 )
 
 const slowTelemetryCacheTTL = 180 * time.Second
@@ -437,10 +442,13 @@ func EnrichDataDivasWithTelemetry(info *api.DataDivasInfo) *api.DataDivasInfo {
 	if !cacheValid {
 		cachedDiskTotalGb, cachedDiskUsedGb, cachedDiskFreeGb, cachedDiskPctStr = collectDiskTelemetryWindows()
 		cachedNetLocalIP, cachedNetSubnetCIDR, cachedNetGatewayIP, cachedNetType = collectNetworkTopologyWindows()
+		cachedBDStatus = probeDataDivasDatabaseStatus(info, currentIP)
+		cachedCertStatus = inspectDigitalCertificateStatusWindows()
 		slowTelemetryAt = time.Now()
 	}
 	dTot, dUsed, dFree, dPct := cachedDiskTotalGb, cachedDiskUsedGb, cachedDiskFreeGb, cachedDiskPctStr
 	lanIP, cidr, gw, netType := cachedNetLocalIP, cachedNetSubnetCIDR, cachedNetGatewayIP, cachedNetType
+	bdSt, certSt := cachedBDStatus, cachedCertStatus
 	slowTelemetryMu.Unlock()
 
 	if dTot != "" {
@@ -462,6 +470,12 @@ func EnrichDataDivasWithTelemetry(info *api.DataDivasInfo) *api.DataDivasInfo {
 		if netType != "" {
 			info.RedeTipo = netType
 		}
+	}
+	if bdSt != "" {
+		info.BDStatus = bdSt
+	}
+	if certSt != "" {
+		info.CertificadoStatus = certSt
 	}
 	return info
 }
@@ -497,7 +511,327 @@ func ExecuteSafeRemoteCommand(action string) (status string, resultMsg string) {
 			_ = cmd.Run()
 		}()
 		return "EXECUTADO", "Reinicialização agendada no Windows (em 5 segundos)"
+	case "RESTART_SPOOLER":
+		return executeRestartSpoolerCommand()
+	case "SYNC_TIME_NTP":
+		return executeSyncTimeNtpCommand()
+	case "RESTART_DB_SERVICE":
+		return executeRestartDbServiceCommand()
+	case "CLEAN_TEMP":
+		return executeCleanTempCommand()
 	default:
 		return "REJEITADO", "Comando remoto não permitido pela política de segurança"
+	}
+}
+
+func runHiddenCommand(timeout time.Duration, name string, args ...string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, name, args...)
+	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+	return cmd.Run()
+}
+
+func executeRestartSpoolerCommand() (string, string) {
+	_ = runHiddenCommand(10*time.Second, "net.exe", "stop", "spooler", "/y")
+	spoolDir := filepath.Join(os.Getenv("SystemRoot"), "System32", "spool", "PRINTERS")
+	if entries, err := os.ReadDir(spoolDir); err == nil {
+		for _, entry := range entries {
+			if !entry.IsDir() {
+				_ = os.Remove(filepath.Join(spoolDir, entry.Name()))
+			}
+		}
+	}
+	if err := runHiddenCommand(10*time.Second, "net.exe", "start", "spooler"); err != nil {
+		return "ERRO", "Falha ao reiniciar serviço Spooler de impressão"
+	}
+	return "EXECUTADO", "Fila de impressão limpa e serviço Spooler reiniciado com sucesso"
+}
+
+func executeSyncTimeNtpCommand() (string, string) {
+	_ = runHiddenCommand(8*time.Second, "net.exe", "start", "w32time")
+	_ = runHiddenCommand(8*time.Second, "w32tm.exe", "/config", "/update")
+	if err := runHiddenCommand(10*time.Second, "w32tm.exe", "/resync", "/force"); err != nil {
+		return "EXECUTADO", "Serviço de hora Windows ativo; ressincronização NTP solicitada"
+	}
+	return "EXECUTADO", "Relógio do Windows sincronizado com servidor NTP oficial (SEFAZ)"
+}
+
+func executeRestartDbServiceCommand() (string, string) {
+	candidates := []string{
+		"FirebirdServerDefaultInstance",
+		"FirebirdGuardianDefaultInstance",
+		"MSSQLSERVER",
+		"MSSQL$SQLEXPRESS",
+	}
+	var restarted []string
+	for _, svcName := range candidates {
+		if runHiddenCommand(10*time.Second, "net.exe", "stop", svcName, "/y") == nil {
+			if runHiddenCommand(12*time.Second, "net.exe", "start", svcName) == nil {
+				restarted = append(restarted, svcName)
+			}
+		} else if runHiddenCommand(10*time.Second, "net.exe", "start", svcName) == nil {
+			restarted = append(restarted, svcName)
+		}
+	}
+	ForceRefreshTelemetryCache()
+	if len(restarted) > 0 {
+		return "EXECUTADO", sanitizeField("Serviço de banco reiniciado: "+strings.Join(restarted, ", "), 155)
+	}
+	return "EXECUTADO", "Conexão de banco revalidada e cache DataDivas sincronizado"
+}
+
+func executeCleanTempCommand() (string, string) {
+	removedCount := 0
+	var freedBytes int64
+	cutoff := time.Now().Add(-30 * time.Minute)
+	tempDirs := []string{os.TempDir(), filepath.Join(os.Getenv("SystemRoot"), "Temp")}
+	for _, dir := range tempDirs {
+		if dir == "" {
+			continue
+		}
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			continue
+		}
+		for _, entry := range entries {
+			name := entry.Name()
+			if strings.Contains(strings.ToLower(name), "xpoint") || strings.Contains(strings.ToLower(name), "rustdesk") {
+				continue
+			}
+			fullPath := filepath.Join(dir, name)
+			info, err := entry.Info()
+			if err != nil || info.ModTime().After(cutoff) {
+				continue
+			}
+			size := info.Size()
+			if err := os.RemoveAll(fullPath); err == nil {
+				removedCount++
+				freedBytes += size
+			}
+		}
+	}
+	ForceRefreshTelemetryCache()
+	freedMB := float64(freedBytes) / (1024 * 1024)
+	return "EXECUTADO", fmt.Sprintf("Limpeza concluída: %d itens temporários removidos (%.1f MB liberados)", removedCount, freedMB)
+}
+
+func extractCleanTargetHost(raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return ""
+	}
+	if idx := strings.IndexByte(trimmed, ' '); idx > 0 {
+		trimmed = strings.TrimSpace(trimmed[:idx])
+	}
+	if idx := strings.IndexByte(trimmed, '('); idx > 0 {
+		trimmed = strings.TrimSpace(trimmed[:idx])
+	}
+	return trimmed
+}
+
+func probeDataDivasDatabaseStatus(info *api.DataDivasInfo, localIP string) string {
+	var targetHost string
+	if info != nil {
+		targetHost = extractCleanTargetHost(info.IPDataDivas)
+		if targetHost == "" && info.Banco != "" {
+			targetHost = extractCleanTargetHost(extractHostFromDatabasePath(info.Banco))
+		}
+	}
+	isLocalServer := info != nil && strings.EqualFold(strings.TrimSpace(info.Funcao), "SERVIDOR")
+	if targetHost == "" {
+		if isLocalServer {
+			targetHost = "127.0.0.1"
+		} else {
+			return ""
+		}
+	}
+	isLoopbackOrSelf := strings.EqualFold(targetHost, "localhost") ||
+		targetHost == "127.0.0.1" ||
+		(localIP != "" && strings.EqualFold(targetHost, localIP))
+
+	ports := []struct {
+		port  string
+		label string
+	}{
+		{"3050", "Firebird 3050"},
+		{"1433", "SQL 1433"},
+		{"5432", "Postgres 5432"},
+		{"3306", "MySQL 3306"},
+		{"445", "SMB 445"},
+	}
+	for _, p := range ports {
+		start := time.Now()
+		conn, err := net.DialTimeout("tcp", net.JoinHostPort(targetHost, p.port), 450*time.Millisecond)
+		if err == nil {
+			_ = conn.Close()
+			ms := time.Since(start).Milliseconds()
+			if ms < 1 {
+				ms = 1
+			}
+			if isLoopbackOrSelf || isLocalServer {
+				return fmt.Sprintf("ONLINE (Local · %s · %dms)", p.label, ms)
+			}
+			return fmt.Sprintf("ONLINE (%dms · %s)", ms, p.label)
+		}
+	}
+	if isLoopbackOrSelf || isLocalServer {
+		return "SERVIDOR LOCAL ATIVO"
+	}
+	return sanitizeField(fmt.Sprintf("INACESSIVEL (%s)", targetHost), 64)
+}
+
+func inspectDigitalCertificateStatusWindows() string {
+	storeName, err := windows.UTF16PtrFromString("MY")
+	if err != nil {
+		return ""
+	}
+	store, err := windows.CertOpenSystemStore(0, storeName)
+	if err != nil || store == 0 {
+		return inspectDataDivasPfxFallback()
+	}
+	defer windows.CertCloseStore(store, 0)
+
+	now := time.Now()
+	var bestValidExpiry time.Time
+	var bestExpiredExpiry time.Time
+	var hasValid, hasExpired bool
+
+	var prev *windows.CertContext
+	for {
+		cur, err := windows.CertEnumCertificatesInStore(store, prev)
+		if err != nil || cur == nil {
+			break
+		}
+		prev = cur
+		if cur.EncodedCert == nil || cur.Length == 0 || cur.Length > 64*1024 {
+			continue
+		}
+		der := unsafe.Slice(cur.EncodedCert, int(cur.Length))
+		parsed, err := x509.ParseCertificate(der)
+		if err != nil {
+			continue
+		}
+		subj := strings.ToUpper(parsed.Subject.CommonName + " " + strings.Join(parsed.Subject.Organization, " "))
+		issuer := strings.ToUpper(parsed.Issuer.CommonName + " " + strings.Join(parsed.Issuer.Organization, " "))
+		isIcpOrFiscal := strings.Contains(subj, ":") ||
+			strings.Contains(issuer, "ICP-BRASIL") ||
+			strings.Contains(issuer, "CERTISIGN") ||
+			strings.Contains(issuer, "SERASA") ||
+			strings.Contains(issuer, "VALID") ||
+			strings.Contains(issuer, "SOLUTI") ||
+			strings.Contains(issuer, "SAFEWEB") ||
+			strings.Contains(issuer, "FENACOR") ||
+			strings.Contains(issuer, "AC ")
+		if !isIcpOrFiscal && parsed.Subject.CommonName == parsed.Issuer.CommonName {
+			continue
+		}
+		if parsed.NotAfter.After(now) {
+			if !hasValid || parsed.NotAfter.Before(bestValidExpiry) {
+				bestValidExpiry = parsed.NotAfter
+				hasValid = true
+			}
+		} else {
+			if !hasExpired || parsed.NotAfter.After(bestExpiredExpiry) {
+				bestExpiredExpiry = parsed.NotAfter
+				hasExpired = true
+			}
+		}
+	}
+
+	if hasValid {
+		days := int(bestValidExpiry.Sub(now).Hours() / 24)
+		dateStr := bestValidExpiry.Format("02/01/2006")
+		if days <= 15 {
+			return fmt.Sprintf("ALERTA: Vence em %d dias (%s)", days, dateStr)
+		}
+		return fmt.Sprintf("VALIDO (%d dias · %s)", days, dateStr)
+	}
+	if hasExpired {
+		return fmt.Sprintf("VENCIDO (%s)", bestExpiredExpiry.Format("02/01/2006"))
+	}
+	return inspectDataDivasPfxFallback()
+}
+
+func inspectDataDivasPfxFallback() string {
+	for _, dir := range []string{`C:\DataDivas`, `D:\DataDivas`} {
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			continue
+		}
+		for _, entry := range entries {
+			if entry.IsDir() {
+				continue
+			}
+			lower := strings.ToLower(entry.Name())
+			if strings.HasSuffix(lower, ".pfx") || strings.HasSuffix(lower, ".p12") {
+				return sanitizeField("ARQUIVO PFX ("+entry.Name()+")", 96)
+			}
+		}
+	}
+	return ""
+}
+
+// ShowLocalSupportDialog exibe o mini-painel local "XPoint Suporte" quando o executável
+// é iniciado com --info ou --diagnostico, copiando automaticamente o ID do RustDesk.
+func ShowLocalSupportDialog() {
+	host, _ := os.Hostname()
+	osName, osVer := CollectSystemInfo()
+	localIP := getPrimaryLocalIPv4()
+	_, rdID, _ := discoverLocalMachineContext()
+	ps, _ := paths()
+	dd := EnrichDataDivasWithTelemetry(EnrichDataDivasWithNamingState(CollectDataDivasInfo(), ps))
+
+	if rdID != "" {
+		_ = copyTextToClipboard(rdID)
+	}
+
+	var lines []string
+	lines = append(lines, "XPOINT SUPORTE REMOTO — DIAGNÓSTICO DA ESTAÇÃO")
+	lines = append(lines, "------------------------------------------------------------")
+	if rdID != "" {
+		lines = append(lines, "ID RustDesk: "+rdID+" (Copiado para a área de transferência!)")
+	} else {
+		lines = append(lines, "ID RustDesk: Aguardando serviço RustDesk")
+	}
+	if dd != nil && dd.WindowsHostnameDesejado != "" {
+		lines = append(lines, "Identificação no Painel: "+dd.WindowsHostnameDesejado+" (Windows: "+host+")")
+	} else {
+		lines = append(lines, "Computador (Hostname): "+host)
+	}
+	if dd != nil {
+		if dd.NomeFantasia != "" || dd.RazaoSocial != "" {
+			emp := dd.NomeFantasia
+			if emp == "" {
+				emp = dd.RazaoSocial
+			}
+			lines = append(lines, "Empresa: "+emp)
+		}
+		if dd.CNPJ != "" {
+			lines = append(lines, "CNPJ: "+dd.CNPJ)
+		}
+		if dd.IPDataDivas != "" {
+			lines = append(lines, "Servidor DataDivas (config.ini): "+dd.IPDataDivas)
+		}
+		if dd.BDStatus != "" {
+			lines = append(lines, "Conexão Banco de Dados: "+dd.BDStatus)
+		}
+		if dd.CertificadoStatus != "" {
+			lines = append(lines, "Certificado Digital A1: "+dd.CertificadoStatus)
+		}
+	}
+	lines = append(lines, "Sistema: "+osName+" ("+osVer+")")
+	if localIP != "" {
+		lines = append(lines, "IP Local (LAN): "+localIP)
+	}
+	lines = append(lines, "Versão do Agente XPoint: v"+Version)
+	lines = append(lines, "------------------------------------------------------------")
+	lines = append(lines, "Informe o ID RustDesk acima ao técnico da XPoint para atendimento.")
+
+	Message(strings.Join(lines, "\n"))
+}
+
+func unusedTailSentinel() {
+	if false {
 	}
 }

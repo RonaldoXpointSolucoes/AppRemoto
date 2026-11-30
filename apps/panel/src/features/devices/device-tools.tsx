@@ -610,8 +610,20 @@ export function DeviceTools({ device, service, canConnect, canManage, isAdmin, t
       <section className="device-tools-section"><div className="device-section-heading"><h3>Diagnóstico e tentativas</h3>
         <button type="button" className="command-button" disabled={busy || editing} onClick={() => setRevision((value) => value + 1)}>Atualizar diagnóstico</button></div>
         <p><strong>ONLINE confirma a comunicação do agente com o painel.</strong> Não confirma que o RustDesk do técnico abriu nem que uma sessão remota foi estabelecida.</p>
+        {checks?.agentOnline && checks.rustdeskOnline === false && (
+          <p className="field-error" role="alert">
+            O agente Windows está comunicando com o painel, mas o RustDesk ({currentDev.rustdeskId}) não está acessível no servidor XPoint (179.199.142.157). Possíveis causas: serviço RustDesk parado/travado, Windows em suspensão (Modern Standby) ou portas TCP/UDP 21115–21117 bloqueadas no cliente.
+          </p>
+        )}
         {checks && <ul className="diagnostic-checks">
           <li>{checks.agentOnline ? '✓' : '—'} Agente online</li><li>{checks.heartbeatConfirmed ? '✓' : '—'} Comunicação confirmada pela API</li>
+          {checks.rustdeskOnline !== undefined && (
+            <li>
+              {checks.rustdeskOnline
+                ? '✓ RustDesk ativo no servidor XPoint (179.199.142.157)'
+                : '⚠ RustDesk offline no servidor XPoint (serviço parado, Standby ou portas 21115–21117 bloqueadas)'}
+            </li>
+          )}
           <li>{checks.rustdeskIdValid ? '✓' : '—'} ID RustDesk válido</li><li>{checks.credentialAvailable ? '✓' : '—'} Credencial para um clique disponível</li>
         </ul>}
         <p>API: autorização. Navegador: tentativa de abrir. Técnico: resultado informado por quem fez o acesso. Nenhum desses eventos, sozinho, comprova uma sessão remota.</p>

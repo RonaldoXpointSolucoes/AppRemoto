@@ -13,7 +13,7 @@ import {
 import { AntigravityCockpit } from './antigravity-cockpit';
 import type { DeviceDirectoryService } from '../devices/use-devices';
 
-describe('Self-Healing Runtime & Cockpit Diagnostics (v1.8.9)', () => {
+describe('Self-Healing Runtime & Cockpit Diagnostics (v1.9.0)', () => {
   beforeEach(() => {
     window.localStorage.clear();
     window.sessionStorage.clear();
@@ -69,7 +69,7 @@ describe('Self-Healing Runtime & Cockpit Diagnostics (v1.8.9)', () => {
   it('connects AntigravityCockpit to live backend diagnostics and executes full self-healing cycle', async () => {
     const getDiagnosticsTelemetry = vi.fn().mockResolvedValue({
       timestamp: '2026-11-10T23:00:00.000Z',
-      version: 'v1.8.9',
+      version: 'v1.9.0',
       selfHealing: {
         status: 'active',
         autoHealedEventsCount: 4,

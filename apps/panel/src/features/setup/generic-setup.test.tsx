@@ -178,8 +178,8 @@ it('displays public Google Drive mirror links and Drive backup action for super_
         x64: {
           arch: 'x64',
           label: 'Win 10/11 (x64)',
-          version: '1.4.2',
-          fileName: 'XPoint-Complete-1.4.2-x64.exe',
+          version: '1.4.3',
+          fileName: 'XPoint-Complete-1.4.3-x64.exe',
           fileId: 'drive-id-123',
           bytes: 32307600,
           sha256: 'a'.repeat(64),

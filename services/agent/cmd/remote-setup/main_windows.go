@@ -30,6 +30,10 @@ func main() {
 		}
 		return
 	}
+	if len(os.Args) == 2 && (os.Args[1] == "--info" || os.Args[1] == "--diagnostico") {
+		setup.ShowLocalSupportDialog()
+		return
+	}
 	uninstall := len(os.Args) == 2 && os.Args[1] == "--uninstall"
 	alreadyElevatedArg := len(os.Args) == 2 && os.Args[1] == "--elevated"
 	if len(os.Args) > 2 || (len(os.Args) == 2 && !uninstall && !alreadyElevatedArg) {
