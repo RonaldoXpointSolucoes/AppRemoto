@@ -189,10 +189,10 @@ export const TeamViewerSidebar = memo(function TeamViewerSidebar({
                 type="button"
                 className="tv-brand-badge version-badge-btn"
                 onClick={onOpenChangelog}
-                title="Clique para ver todas as novidades da versão v1.8.8"
-                aria-label="Ver novidades da versão v1.8.8"
+                title="Clique para ver todas as novidades da versão v1.8.9"
+                aria-label="Ver novidades da versão v1.8.9"
               >
-                v1.8.8
+                v1.8.9
               </button>
             </div>
           )}

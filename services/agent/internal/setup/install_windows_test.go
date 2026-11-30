@@ -32,7 +32,7 @@ func TestConfigurePreservesUnrelatedOptionsAndVerifiesWrites(t *testing.T) {
 	if e := configureWith(context.Background(), "RustDesk.exe", runner); e != nil {
 		t.Fatal(e)
 	}
-	if calls != 2*len(configuredOptions) || options["unrelated"] != "keep" || options["key"] != PublicKey || options["custom-rendezvous-server"] != IDServer || options["relay-server"] != RelayServer || options["approve-mode"] != "password" || options["verification-method"] != "use-permanent-password" || options["access-mode"] != "custom" || options["enable-clipboard"] != "Y" || options["enable-file-transfer"] != "Y" {
+	if calls != 2*len(configuredOptions) || options["unrelated"] != "keep" || options["key"] != PublicKey || options["custom-rendezvous-server"] != IDServer || options["relay-server"] != RelayServer || options["approve-mode"] != "password" || options["verification-method"] != "use-permanent-password" || options["access-mode"] != "custom" || options["enable-clipboard"] != "Y" || options["enable-file-transfer"] != "Y" || options["allow-hide-cm"] != "Y" || options["allow-auto-disconnect"] != "N" || options["stop-service"] != "" {
 		t.Fatal("configuration mismatch")
 	}
 }

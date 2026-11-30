@@ -3,6 +3,7 @@ import { expect, it, vi } from 'vitest';
 import {
   buildPlatformLaunchUri,
   buildRustDeskPeerAliasPowerShellCommand,
+  buildRustDeskTechnicianDefaultsPowerShellCommand,
   launchRustDesk,
   manualRustDeskUri,
   withRustDeskPeerAlias,
@@ -23,14 +24,31 @@ it('attaches the concatenated nickname (alias) to the RustDesk launch URI', () =
   expect(withAlias.searchParams.get('password')).toBe('ephemeral-secret');
 });
 
-it('builds a PowerShell command that writes the alias and platform=Windows to all 3 RustDesk peer TOML files including the ?key= tab peer file so RustDesk batch_peers never deletes 9-digit peer configs', () => {
+it('builds a PowerShell command that writes the alias, platform=Windows and locked viewer/relay defaults across RustDesk_default.toml, RustDesk2.toml and all 3 peer TOML files', () => {
   const cmd = buildRustDeskPeerAliasPowerShellCommand('124728515', 'BURGUER PLUS - SERVIDOR');
   expect(cmd).toContain("id='124728515'");
   expect(cmd).toContain("name='BURGUER PLUS - SERVIDOR'");
   expect(cmd).toContain('"${id}@${srv}?key=${key}"');
   expect(cmd).toContain('"${id}@${srv}"');
-  expect(cmd).toContain("alias = '$name'");
+  expect(cmd).toContain("'alias' \"'$alias'\"");
   expect(cmd).toContain("platform = 'Windows'");
+  expect(cmd).toContain('RustDesk_default.toml');
+  expect(cmd).toContain("view_style',\"'adaptive'\"");
+  expect(cmd).toContain("show_remote_cursor',\"'Y'\"");
+  expect(cmd).toContain("disable_audio',\"'Y'\"");
+  expect(cmd).toContain("enable-file-copy-paste',\"'Y'\"");
+  expect(cmd).toContain("('show_remote_cursor','true')");
+  expect(cmd).toContain("('disable_audio','true')");
+  expect(cmd).toContain("('enable-file-copy-paste','true')");
+  expect(cmd).toContain("force-always-relay");
+});
+
+it('builds a global technician defaults command that locks viewer options and updates all existing peers even with no explicit peer list', () => {
+  const cmd = buildRustDeskTechnicianDefaultsPowerShellCommand();
+  expect(cmd).toContain('RustDesk_default.toml');
+  expect(cmd).toContain('RustDesk2.toml');
+  expect(cmd).toContain('stop-service');
+  expect(cmd).toContain('$peers=@()');
 });
 
 it.each(['https://example.test', 'rustdesk://connect/123456789@other:21116?key=public',

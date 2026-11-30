@@ -1,7 +1,8 @@
 'use client';
 
-import { Copy } from 'lucide-react';
+import { Check, Copy, Sliders } from 'lucide-react';
 import { useState } from 'react';
+import { buildRustDeskTechnicianDefaultsPowerShellCommand } from '../devices/rustdesk-launch';
 
 // Public client connection settings, verified against the running XPoint hbbs/hbbr
 // service on 2026-10-01. This is the Ed25519 PUBLIC key (32 bytes), not a secret.
@@ -13,6 +14,7 @@ const fields = [
 
 export function RustDeskServerConfig() {
   const [message, setMessage] = useState('');
+  const [copiedScript, setCopiedScript] = useState(false);
 
   async function copy(label: string, value: string) {
     try {
@@ -20,6 +22,17 @@ export function RustDeskServerConfig() {
       setMessage(`${label} copiado. Cole no campo de mesmo nome no RustDesk.`);
     } catch {
       setMessage(`Não foi possível copiar ${label}. Selecione o valor no campo correspondente e copie manualmente.`);
+    }
+  }
+
+  async function copyTechnicianScript() {
+    try {
+      await navigator.clipboard.writeText(buildRustDeskTechnicianDefaultsPowerShellCommand());
+      setCopiedScript(true);
+      setMessage('Script do Técnico copiado! Cole no PowerShell deste computador para fixar servidor, Escala adaptada, cursor remoto, sem som, copiar arquivos e relay multi-técnico.');
+      setTimeout(() => setCopiedScript(false), 3500);
+    } catch {
+      setMessage('Não foi possível copiar o script PowerShell automaticamente.');
     }
   }
 
@@ -40,6 +53,12 @@ export function RustDeskServerConfig() {
         <input id="rustdesk-api-server" readOnly value="" placeholder="Deixe vazio" aria-describedby="rustdesk-api-help" />
         <p id="rustdesk-api-help">Deixe este campo vazio. Não cole a URL do painel nem a API do AppRemoto.</p>
       </div>
+    </div>
+    <div style={{ marginTop: 12, marginBottom: 8 }}>
+      <button type="button" className="command-button guide-link" onClick={() => void copyTechnicianScript()}>
+        {copiedScript ? <Check size={16} aria-hidden="true" /> : <Sliders size={16} aria-hidden="true" />}
+        {copiedScript ? 'Script padrão do técnico copiado!' : 'Copiar script automático do PC do Técnico (PowerShell)'}
+      </button>
     </div>
     <p className="rustdesk-copy-status" role="status">{message}</p>
     <p>Após aplicar, volte à tela inicial do RustDesk e confirme que aparece o ID e o estado pronto para conexão.</p>

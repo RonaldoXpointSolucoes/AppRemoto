@@ -133,6 +133,7 @@ func applySystemBestPractices(ctx context.Context, rustDeskPath, agentPath strin
 	}
 	runHidden("powercfg", "/change", "standby-timeout-ac", "0")
 	runHidden("powercfg", "/change", "hibernate-timeout-ac", "0")
+	ensureRustDeskShareRDPRegistry()
 	r.Record(3, "SYSTEM_BEST_PRACTICES", "OK", nil)
 }
 func Install(ctx context.Context, r *Report) (code string) {
@@ -615,6 +616,9 @@ var configuredOptions = [][3]string{
 	{"enable-terminal", "Y", "TERMINAL"},
 	{"enable-remote-restart", "Y", "REMOTE_RESTART"},
 	{"enable-block-input", "Y", "BLOCK_INPUT"},
+	{"allow-hide-cm", "Y", "ALLOW_HIDE_CM"},
+	{"allow-auto-disconnect", "N", "ALLOW_AUTO_DISCONNECT"},
+	{"stop-service", "", "STOP_SERVICE_CLEAR"},
 }
 
 func Uninstall() error {

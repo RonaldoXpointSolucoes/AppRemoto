@@ -18,7 +18,7 @@ try {
 
 function withDriveMirror(manifest, arch) {
   const m = driveMirrors?.[arch];
-  if (m?.fileId && m?.directDownloadUrl) {
+  if (m?.fileId && m?.directDownloadUrl && (!m.version || m.version === installerVersion)) {
     return {
       ...manifest,
       googleDriveFileId: m.fileId,

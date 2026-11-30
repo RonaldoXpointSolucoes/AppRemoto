@@ -330,7 +330,7 @@ export function GenericInstallerDownload({ service, onSessionExpired }: { servic
 
   return <section className="automatic-setup" aria-labelledby="generic-setup-title">
     <div className="setup-introduction">
-      <p className="eyebrow">Instalador completo 1.4.1 · Windows 10/11 (64 e 32 bits) & Windows 7 · Hospedagem 100% Coolify & Google Drive</p>
+      <p className="eyebrow">Instalador completo 1.4.2 · Windows 10/11 (64 e 32 bits) & Windows 7 · Hospedagem 100% Coolify & Google Drive</p>
       <h1 id="generic-setup-title">Um instalador para todos os computadores.</h1>
       <p>Baixe uma vez e use o mesmo arquivo nos computadores dos clientes. Se o RustDesk já estiver instalado, ele aplica os padrões da XPoint. Se não estiver, instala tudo com interface moderna de alta confiança, lê automaticamente os dados do <code>C:\DataDivas\config.ini</code> e sugere a função e numeração sequencial por CNPJ sem alterar o nome do computador no Windows.</p>
     </div>
@@ -343,7 +343,7 @@ export function GenericInstallerDownload({ service, onSessionExpired }: { servic
       <div className="installer-options-section">
         <div className="installer-options-header">
           <h2 className="installer-options-title">Opções de Download por Sistema Operacional</h2>
-          <span className="installer-version-pill">EXE v1.4.1 · Coolify Direct + Google Drive</span>
+          <span className="installer-version-pill">EXE v1.4.2 · Coolify Direct + Google Drive</span>
         </div>
         <ul className="installer-options-list" aria-label="Lista de instaladores disponíveis">
           <li className="installer-option-card installer-option-recommended">
@@ -352,8 +352,8 @@ export function GenericInstallerDownload({ service, onSessionExpired }: { servic
                 <span className="installer-badge installer-badge-emerald">
                   <Monitor aria-hidden="true" size={13} /> Recomendado · 64 bits (x64)
                 </span>
-                <span className="installer-badge installer-badge-neutral">EXE v1.4.1</span>
-                <span className="installer-badge installer-badge-neutral">30,8 MB</span>
+                <span className="installer-badge installer-badge-neutral">EXE v1.4.2</span>
+                <span className="installer-badge installer-badge-neutral">30,9 MB</span>
                 <span className="installer-badge installer-badge-neutral">RustDesk 1.4.9</span>
               </div>
               <strong className="installer-option-name">1. Windows 10 e Windows 11 (64 bits)</strong>
@@ -383,7 +383,7 @@ export function GenericInstallerDownload({ service, onSessionExpired }: { servic
                 <span className="installer-badge installer-badge-amber">
                   <ShieldCheck aria-hidden="true" size={13} /> Windows 7 (32 e 64 bits)
                 </span>
-                <span className="installer-badge installer-badge-neutral">EXE v1.4.1</span>
+                <span className="installer-badge installer-badge-neutral">EXE v1.4.2</span>
                 <span className="installer-badge installer-badge-neutral">18,6 MB</span>
                 <span className="installer-badge installer-badge-neutral">RustDesk 1.4.9 Sciter</span>
               </div>
@@ -410,7 +410,7 @@ export function GenericInstallerDownload({ service, onSessionExpired }: { servic
                 <span className="installer-badge installer-badge-cyan">
                   <Cpu aria-hidden="true" size={13} /> Sistemas 32 bits (x86)
                 </span>
-                <span className="installer-badge installer-badge-neutral">EXE v1.4.1</span>
+                <span className="installer-badge installer-badge-neutral">EXE v1.4.2</span>
                 <span className="installer-badge installer-badge-neutral">18,6 MB</span>
                 <span className="installer-badge installer-badge-neutral">RustDesk 1.4.9 x86</span>
               </div>
@@ -440,8 +440,8 @@ export function GenericInstallerDownload({ service, onSessionExpired }: { servic
             <strong>Dados do Último Update & Armazenamento</strong>
           </div>
           <ul className="installer-meta-list">
-            <li><span>Versão do Instalador (EXE):</span> <strong>v1.4.1 (Build Produção)</strong></li>
-            <li><span>Versão da Plataforma:</span> <strong>v1.8.8</strong></li>
+            <li><span>Versão do Instalador (EXE):</span> <strong>v1.4.2 (Build Produção)</strong></li>
+            <li><span>Versão da Plataforma:</span> <strong>v1.8.9</strong></li>
             <li><span>Infraestrutura de Download:</span> <strong>Coolify Direct + Espelho Google Drive (Sem Vercel)</strong></li>
             <li><span>Motor RustDesk Embutido:</span> <strong>v1.4.9 (Servidor XPoint Pré-configurado)</strong></li>
             <li><span>Arquiteturas Homologadas:</span> <strong>Win 10/11 (x64), Win 7 (32/64 bits) e PC 32 bits (x86)</strong></li>
@@ -460,14 +460,14 @@ export function GenericInstallerDownload({ service, onSessionExpired }: { servic
               {gdriveStatus?.storageQuota ? ` · Espaço: ${gdriveStatus.storageQuota.usedGb} GB usados${gdriveStatus.storageQuota.totalGb ? ` de ${gdriveStatus.storageQuota.totalGb} GB` : ''}` : ''}
             </p>
             <div className="flex flex-wrap gap-2 items-center text-xs opacity-90">
-              <span className="inline-flex items-center gap-1"><FolderTree size={13} /> <code>AppRemoto-XPoint/01-Instaladores-Publicos/v1.4.1/</code></span>
+              <span className="inline-flex items-center gap-1"><FolderTree size={13} /> <code>AppRemoto-XPoint/01-Instaladores-Publicos/v1.4.2/</code></span>
               <span className="inline-flex items-center gap-1"><Globe size={13} /> Links públicos (<code>anyone: reader</code>)</span>
             </div>
             {mirrorEntries.length > 0 && (
               <ul className="installer-meta-list">
                 {mirrorEntries.map((m) => (
                   <li key={m.arch}>
-                    <span>{m.label}:</span>{' '}
+                    <span>{m.label} (EXE v{m.version}):</span>{' '}
                     <a href={m.directDownloadUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 underline">
                       Baixar link público Drive <ExternalLink size={12} />
                     </a>
@@ -493,19 +493,19 @@ export function GenericInstallerDownload({ service, onSessionExpired }: { servic
       <div className="installer-release-card">
         <div className="installer-release-card-header">
           <Sparkles aria-hidden="true" size={16} className="text-cyan-400" />
-          <strong>O Que Há de Novo na v1.8.8 (Downloads & Google Drive MCP)</strong>
+          <strong>O Que Há de Novo na v1.8.9 (Silêncio CM, Padrões Travados &amp; Multi-Conexões)</strong>
         </div>
         <ul className="installer-whatsnew-list">
           <li>
             <CheckCircle2 aria-hidden="true" size={15} className="installer-check-icon" />
             <div>
-              <strong>Correção Definitiva do Travamento &ldquo;Preparando…&rdquo; no Download:</strong> Transmissão com barra de progresso em tempo real, retenção estendida do link Blob para arquivos grandes (60s), anexo seguro no DOM e opção de download direto via Stream HTTP (<code>/api/installer/download</code>).
+              <strong>Conexão Silenciosa sem Janela de Desconectar (EXE v1.4.2):</strong> O agente Windows agora oculta instantaneamente a janela flutuante de Permissões/Desconectar no cliente mantendo o IPC íntegro em segundo plano.
             </div>
           </li>
           <li>
             <CheckCircle2 aria-hidden="true" size={15} className="installer-check-icon" />
             <div>
-              <strong>Integração Google Drive &amp; MCP Exclusivo (<code>gdrive-xpoint</code>):</strong> Suporte a armazenamento estruturado por pastas, upload resumable de executáveis, publicação com link público (<code>anyone: reader</code>) e backup de diagnósticos no Drive.
+              <strong>Padrões Travados do Técnico &amp; Múltiplos Técnicos Simultâneos:</strong> Escala adaptada, Mostrar cursor remoto, Desativar som, Copiar/colar arquivos e <code>force-always-relay</code> + <code>share_rdp=true</code> permitem 2–3 técnicos conectados juntos sem quedas.
             </div>
           </li>
         </ul>

@@ -32,12 +32,39 @@ export interface ReleaseVersion {
 
 export const PLATFORM_RELEASES: ReleaseVersion[] = [
   {
+    version: 'v1.8.9 (EXE v1.4.2)',
+    date: 'Novembro 2026',
+    title: 'Conexão Direta Sem Popup no Cliente, Padrões Travados no Técnico & Múltiplos Técnicos Simultâneos',
+    highlight:
+      'Ocultação não-destrutiva da janela Permissões/Desconectar no cliente mantendo _cm IPC íntegro, travamento automático dos 4 padrões de exibição do técnico (Escala adaptada, Cursor remoto, Desativar som e Copiar/colar arquivos) e roteamento relay/share_rdp para múltiplas conexões simultâneas sem quedas.',
+    isCurrent: true,
+    items: [
+      {
+        title: 'Conexão Silenciosa sem Janela de Permissões/Desconectar (Agente v1.4.2)',
+        description:
+          'O serviço XPointRemoteAgent agora executa o supressor na sessão ativa do Windows (--cm-suppressor) e aplica allow-hide-cm=Y e allow-auto-disconnect=N, ocultando instantaneamente a janela --cm sem encerrar o processo nem derrubar o canal IPC.',
+        tag: 'Segurança',
+      },
+      {
+        title: 'Botão "Padrão Técnico" & Script PowerShell com Opções Travadas',
+        description:
+          'Novo botão no topo do painel e na página /setup que configura RustDesk_default.toml, RustDesk2.toml e todos os peers/*.toml com Escala adaptada, Mostrar cursor remoto, Desativar som, Copiar/colar arquivos e apelidos sincronizados.',
+        tag: 'UI/UX',
+      },
+      {
+        title: 'Suporte Estável a Múltiplos Técnicos Simultâneos na Mesma Máquina',
+        description:
+          'Eliminação de quedas em conexões paralelas via force-always-relay=Y no técnico (evitando colisões de hole-punch NAT), limpeza automática de stop-service=Y, reconciliação periódica não-disruptiva no agente e garantia de share_rdp=true no Registro.',
+        tag: 'Infra & Cockpit',
+      },
+    ],
+  },
+  {
     version: 'v1.8.8',
     date: 'Novembro 2026',
     title: 'Correção Definitiva de Downloads, MCP Exclusivo do Google Drive (gdrive-xpoint) & Links Públicos',
     highlight:
       'Eliminação definitiva do travamento "Preparando…" ao baixar o instalador completo (progresso em tempo real, URL Blob segura por 60s, anexo no DOM e fallback Stream HTTP), além da integração estruturada com Google Drive por pastas e MCP exclusivo com geração de links públicos.',
-    isCurrent: true,
     items: [
       {
         title: 'Correção Definitiva do Download "Preparando…" & Download Direto (Stream)',

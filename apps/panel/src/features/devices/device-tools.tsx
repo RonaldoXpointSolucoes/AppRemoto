@@ -531,18 +531,18 @@ export function DeviceTools({ device, service, canConnect, canManage, isAdmin, t
           <li>Teste a abertura abaixo e autorize o navegador a abrir o RustDesk.</li>
           <li>Volte ao painel e clique em Conectar. A máquina do cliente deve estar ligada e com o RustDesk pronto.</li>
         </ol>
-        <p>Depois de conectar, para ajustar a imagem à janela, abra o menu de exibição da sessão RustDesk e selecione <strong>Escala adaptada (Scale adaptive)</strong>.</p>
+        <p>O comando abaixo trava automaticamente os padrões de visualização desta máquina (<strong>Escala adaptada</strong>, <strong>Mostrar cursor remoto</strong>, <strong>Desativar som</strong> e <strong>Permitir copiar e colar arquivos</strong>) e ativa o roteamento multi-técnico (<code>force-always-relay = &apos;Y&apos;</code>) para suportar múltiplos acessos simultâneos.</p>
         <button type="button" className="command-button" onClick={testOpening}>Testar abertura do RustDesk</button>
         {probe && <p role="status">{probe}</p>}
 
         <div className="rustdesk-alias-box">
-          <h4>Exibição do apelido nas abas do RustDesk ({targetAlias})</h4>
+          <h4>Padrão Técnico + Apelido nas Abas ({targetAlias})</h4>
           <p>
-            O painel envia automaticamente o apelido concatenado <strong>{targetAlias}</strong> no link de conexão. Para gravar este nome diretamente na configuração local das abas do RustDesk neste computador:
+            Execute este comando PowerShell uma vez para gravar o apelido <strong>{targetAlias}</strong> e travar as 4 opções de exibição (<code>RustDesk_default.toml</code> + todos os perfis salvos):
           </p>
           <ol className="connection-checklist" style={{ margin: '4px 0', paddingLeft: '20px' }}>
-            <li>Com a ponte de protocolo ativa no Windows, o apelido <strong>{targetAlias}</strong> já aparece automaticamente na aba da sessão ao clicar em Conectar.</li>
-            <li>Ou execute este comando rápido no PowerShell para gravar o apelido desta máquina imediatamente:</li>
+            <li>Fixa <strong>Escala adaptada</strong>, <strong>Mostrar cursor remoto</strong>, <strong>Desativar som</strong> e <strong>Copiar/colar arquivos</strong> para futuras e atuais conexões.</li>
+            <li>Ativa <strong>Relay automático (force-always-relay)</strong> em <code>RustDesk2.toml</code> para múltiplos técnicos conectarem juntos sem queda por colisão de NAT.</li>
           </ol>
           <div className="rustdesk-alias-code-wrap">
             <code className="rustdesk-alias-code">{rustdeskAliasCommand}</code>

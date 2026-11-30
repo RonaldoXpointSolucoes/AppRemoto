@@ -280,6 +280,7 @@ func runAgent(ctx context.Context) (err error) {
 	if e != nil {
 		return e
 	}
+	go startRuntimeHardeningLoop(ctx, ps.RustDesk, "")
 	return scheduler.Run(ctx)
 }
 

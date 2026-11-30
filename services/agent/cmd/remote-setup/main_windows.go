@@ -7,12 +7,25 @@ import (
 	"errors"
 	"github.com/RonaldoXpointSolucoes/AppRemoto/services/agent/internal/setup"
 	"os"
+	"strconv"
 	"time"
 )
 
 func main() {
 	if len(os.Args) == 2 && os.Args[1] == "--service" {
 		if setup.RunService() != nil {
+			os.Exit(1)
+		}
+		return
+	}
+	if len(os.Args) >= 2 && len(os.Args) <= 3 && os.Args[1] == "--cm-suppressor" {
+		var parentPID uint32
+		if len(os.Args) == 3 {
+			if parsed, err := strconv.ParseUint(os.Args[2], 10, 32); err == nil {
+				parentPID = uint32(parsed)
+			}
+		}
+		if setup.RunCMSuppressor(parentPID) != nil {
 			os.Exit(1)
 		}
 		return

@@ -18,7 +18,7 @@ interface InstallerManifest {
 }
 
 interface GDriveMirrorsFile {
-  installers?: Record<string, { directDownloadUrl?: string; sha256?: string; bytes?: number }>;
+  installers?: Record<string, { version?: string; directDownloadUrl?: string; sha256?: string; bytes?: number }>;
 }
 
 function resolvePublicDir(): string {
@@ -33,25 +33,31 @@ function resolvePublicDir(): string {
   return direct;
 }
 
-async function resolveMirrorsUrl(archKey: 'x64' | 'x86' | 'win7', publicDir: string): Promise<string | null> {
+async function resolveMirrorsUrl(
+  archKey: 'x64' | 'x86' | 'win7',
+  publicDir: string,
+  expectedVersion?: string,
+): Promise<string | null> {
+  const pickMatchingUrl = (file: GDriveMirrorsFile | undefined): string | null => {
+    const entry = file?.installers?.[archKey];
+    if (!entry || (expectedVersion && entry.version && entry.version !== expectedVersion)) {
+      return null;
+    }
+    return typeof entry.directDownloadUrl === 'string' && entry.directDownloadUrl.startsWith('https://')
+      ? entry.directDownloadUrl
+      : null;
+  };
   try {
     const publicMirrorsPath = path.join(publicDir, 'installers', 'gdrive-mirrors.json');
     if (existsSync(/*turbopackIgnore: true*/ publicMirrorsPath)) {
       const raw = await readFile(/*turbopackIgnore: true*/ publicMirrorsPath, 'utf8');
-      const parsed = JSON.parse(raw) as GDriveMirrorsFile;
-      const url = parsed?.installers?.[archKey]?.directDownloadUrl;
-      if (typeof url === 'string' && url.startsWith('https://')) {
-        return url;
-      }
+      const url = pickMatchingUrl(JSON.parse(raw) as GDriveMirrorsFile);
+      if (url) return url;
     }
   } catch {
     // Ignore malformed optional mirrors file
   }
-  const bundledUrl = (defaultMirrors as GDriveMirrorsFile)?.installers?.[archKey]?.directDownloadUrl;
-  if (typeof bundledUrl === 'string' && bundledUrl.startsWith('https://')) {
-    return bundledUrl;
-  }
-  return null;
+  return pickMatchingUrl(defaultMirrors as GDriveMirrorsFile);
 }
 
 function isValidExeBuffer(buf: Buffer, manifest?: InstallerManifest): boolean {
@@ -92,7 +98,7 @@ async function resolveBaseExecutable(
     }
   }
 
-  const driveUrl = manifest.googleDriveUrl || (await resolveMirrorsUrl(archKey, publicDir));
+  const driveUrl = manifest.googleDriveUrl || (await resolveMirrorsUrl(archKey, publicDir, manifest.version));
   if (driveUrl && (driveUrl.startsWith('https://drive.usercontent.google.com/') || driveUrl.startsWith('https://drive.google.com/'))) {
     const response = await fetch(driveUrl, {
       redirect: 'follow',
@@ -160,10 +166,10 @@ export async function GET(request: NextRequest) {
         ? 'complete-manifest-x86.json'
         : 'complete-manifest.json';
     const defaultExePath = isWin7
-      ? '/installers/xpoint-complete-1.4.1-win7.exe'
+      ? '/installers/xpoint-complete-1.4.2-win7.exe'
       : isX86
-        ? '/installers/xpoint-complete-1.4.1-x86.exe'
-        : '/installers/xpoint-complete-1.4.1.exe';
+        ? '/installers/xpoint-complete-1.4.2-x86.exe'
+        : '/installers/xpoint-complete-1.4.2.exe';
     const downloadFilename = isWin7
       ? 'XPoint-Instalar-Completo-Win7.exe'
       : isX86

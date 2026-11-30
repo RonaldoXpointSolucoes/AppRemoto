@@ -1,7 +1,7 @@
 'use client';
 
 import type { DeviceView } from '@appremoto/contracts';
-import { Building2, ChevronLeft, ChevronRight, Download, LogOut, Plus, Search, Trash2, LayoutGrid, Table, Monitor, History, Zap, RefreshCw, Users, X, MessageSquare, Link2, Check } from 'lucide-react';
+import { Building2, ChevronLeft, ChevronRight, Download, LogOut, Plus, Search, Trash2, LayoutGrid, Table, Monitor, History, Zap, RefreshCw, Users, X, MessageSquare, Link2, Check, Sliders } from 'lucide-react';
 import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
@@ -63,6 +63,7 @@ import {
 
 import { AntigravityCockpit } from '../cockpit/antigravity-cockpit';
 import { TechnicianManagementView } from '../technicians/technician-management-view';
+import { buildRustDeskBulkAliasSyncPowerShellCommand } from './rustdesk-launch';
 
 export type { DeviceDirectoryService } from './use-devices';
 
@@ -160,6 +161,7 @@ export function DeviceDirectory({ service, onSessionExpired }: { service: Device
   );
   const [isAddOpen, setIsAddOpen] = useState(false);
   const [isChangelogOpen, setIsChangelogOpen] = useState(false);
+  const [copiedTechPreset, setCopiedTechPreset] = useState(false);
   const [cnpjModalFilter, setCnpjModalFilter] = useState<string | null | undefined>(() =>
     initialChatbotCtx?.openCnpjModal && initialChatbotCtx.cnpj ? initialChatbotCtx.cnpj : undefined,
   );
@@ -293,7 +295,7 @@ export function DeviceDirectory({ service, onSessionExpired }: { service: Device
   useEffect(() => {
     emitToChatbotHost({
       type: 'XPOINT_REMOTE_READY',
-      version: 'v1.8.8',
+      version: 'v1.8.9',
       embedded: isEmbedMode,
       authenticated: true,
       activeCnpj: chatbotContextRef.current?.cnpj || null,
@@ -307,7 +309,7 @@ export function DeviceDirectory({ service, onSessionExpired }: { service: Device
       if (action.action === 'PING') {
         emitToChatbotHost({
           type: 'XPOINT_REMOTE_PONG',
-          version: 'v1.8.8',
+          version: 'v1.8.9',
           authenticated: true,
           activeCnpj: chatbotContextRef.current?.cnpj || null,
           timestamp: new Date().toISOString(),
@@ -705,6 +707,17 @@ export function DeviceDirectory({ service, onSessionExpired }: { service: Device
   const handleOpenQuickConnect = useCallback(() => setIsAddOpen(true), []);
   const handleOpenChangelog = useCallback(() => setIsChangelogOpen(true), []);
   const handleToggleSidebarCollapse = useCallback(() => setSidebarCollapsed((c) => !c), []);
+  const handleCopyTechnicianPreset = useCallback(() => {
+    const peers = query.rows.map((d) => ({
+      rustdeskId: d.rustdeskId,
+      alias: resolveCoherentDevicePresentation(d, getDeviceFolderName(d)).mainTitle,
+    }));
+    const cmd = buildRustDeskBulkAliasSyncPowerShellCommand(peers);
+    void navigator.clipboard.writeText(cmd).then(() => {
+      setCopiedTechPreset(true);
+      setTimeout(() => setCopiedTechPreset(false), 3500);
+    });
+  }, [query.rows]);
   const logoutFnRef = useRef(handleLogout);
   logoutFnRef.current = handleLogout;
   const handleLogoutStable = useCallback(() => void logoutFnRef.current(), []);
@@ -738,10 +751,10 @@ export function DeviceDirectory({ service, onSessionExpired }: { service: Device
                 type="button"
                 className="version-badge version-badge-btn"
                 onClick={handleOpenChangelog}
-                title="Clique para ver todas as novidades da versão v1.8.8"
-                aria-label="Ver novidades da versão v1.8.8 (mobile)"
+                title="Clique para ver todas as novidades da versão v1.8.9"
+                aria-label="Ver novidades da versão v1.8.9 (mobile)"
               >
-                v1.8.8
+                v1.8.9
               </button>
             </div>
           </div>
@@ -809,10 +822,10 @@ export function DeviceDirectory({ service, onSessionExpired }: { service: Device
               type="button"
               className="version-badge version-badge-btn"
               onClick={handleOpenChangelog}
-              title="Clique para ver todas as novidades da versão v1.8.8"
-              aria-label="Ver novidades da versão v1.8.8"
+              title="Clique para ver todas as novidades da versão v1.8.9"
+              aria-label="Ver novidades da versão v1.8.9"
             >
-              v1.8.8
+              v1.8.9
             </button>
           </div>
 
@@ -885,6 +898,19 @@ export function DeviceDirectory({ service, onSessionExpired }: { service: Device
               >
                 <Building2 size={14} className="text-cyan-400" />
                 <span>Gestão CNPJ</span>
+              </button>
+            )}
+
+            {activeTab === 'devices' && (
+              <button
+                type="button"
+                className="tv-btn-refresh-status"
+                onClick={handleCopyTechnicianPreset}
+                title="Copiar comando PowerShell para fixar Escala Adaptada, Cursor Remoto, Sem Som, Copiar/Colar Arquivos, Apelidos e Relay Multi-Técnico neste PC"
+                aria-label="Copiar padrão técnico do RustDesk"
+              >
+                {copiedTechPreset ? <Check size={14} className="text-emerald-400" /> : <Sliders size={14} className="text-cyan-400" />}
+                <span>{copiedTechPreset ? 'Script Copiado!' : 'Padrão Técnico'}</span>
               </button>
             )}
 
