@@ -50,22 +50,25 @@ func ShowProgress(report *Report) (func(), error) {
 			dpiProc.Call()
 		}
 
+		const baseW, baseH = 860, 560
+		sc, workArea := computeUIScale(user, gdi, baseW, baseH)
+
 		def := user.NewProc("DefWindowProcW")
 		destroy := user.NewProc("DestroyWindow")
 		createSolidBrush := gdi.NewProc("CreateSolidBrush")
 		deleteObject := gdi.NewProc("DeleteObject")
 
-		colCanvas := rgb(244, 246, 250)      // #F4F6FA Cool Slate Canvas
-		colHeader := rgb(15, 23, 42)         // #0F172A Deep Navy Slate Header
-		colAccent := rgb(16, 185, 129)       // #10B981 Emerald Accent
-		colMonogramBg := rgb(30, 41, 59)     // #1E293B Monogram Surface
-		colBadgeBg := rgb(6, 78, 59)         // #064E3B Dark Emerald Pill
-		colBadgeBrd := rgb(5, 150, 105)      // #059669 Emerald Pill Border
-		colCardShadow := rgb(226, 232, 240)  // #E2E8F0 Soft Elevation
-		colCard := rgb(255, 255, 255)        // #FFFFFF Pure White Card
-		colCardBrd := rgb(203, 213, 225)     // #CBD5E1 Card Border
-		colTrackBg := rgb(226, 232, 240)     // #E2E8F0 Progress Track
-		colFillBg := rgb(16, 185, 129)       // #10B981 Progress Fill
+		colCanvas := rgb(241, 245, 249)     // #F1F5F9 Cool Slate Canvas
+		colHeader := rgb(15, 23, 42)        // #0F172A Deep Navy Slate Header
+		colAccent := rgb(16, 185, 129)      // #10B981 Emerald Accent
+		colMonogramBg := rgb(30, 41, 59)    // #1E293B Monogram Surface
+		colBadgeBg := rgb(6, 78, 59)        // #064E3B Dark Emerald Pill
+		colBadgeBrd := rgb(16, 185, 129)    // #10B981 Emerald Pill Border
+		colCardShadow := rgb(226, 232, 240) // #E2E8F0 Soft Elevation
+		colCard := rgb(255, 255, 255)       // #FFFFFF Pure White Card
+		colCardBrd := rgb(203, 213, 225)    // #CBD5E1 Card Border
+		colTrackBg := rgb(226, 232, 240)    // #E2E8F0 Progress Track
+		colFillBg := rgb(16, 185, 129)      // #10B981 Progress Fill
 
 		brushCanvas, _, _ := createSolidBrush.Call(colCanvas)
 		brushHeader, _, _ := createSolidBrush.Call(colHeader)
@@ -110,9 +113,9 @@ func ShowProgress(report *Report) (func(), error) {
 					user.NewProc("GetClientRect").Call(hwnd, uintptr(unsafe.Pointer(&rc)))
 					user.NewProc("FillRect").Call(hdc, uintptr(unsafe.Pointer(&rc)), brushCanvas)
 
-					headerRect := winRect{Left: 0, Top: 0, Right: rc.Right, Bottom: 88}
+					headerRect := winRect{Left: 0, Top: 0, Right: rc.Right, Bottom: int32(sc(112))}
 					user.NewProc("FillRect").Call(hdc, uintptr(unsafe.Pointer(&headerRect)), brushHeader)
-					accentRect := winRect{Left: 0, Top: 0, Right: rc.Right, Bottom: 4}
+					accentRect := winRect{Left: 0, Top: 0, Right: rc.Right, Bottom: int32(sc(5))}
 					user.NewProc("FillRect").Call(hdc, uintptr(unsafe.Pointer(&accentRect)), brushAccent)
 
 					createPen := gdi.NewProc("CreatePen")
@@ -123,23 +126,24 @@ func ShowProgress(report *Report) (func(), error) {
 						pen, _, _ := createPen.Call(0, 1, brd)
 						oldPen, _, _ := selectObj.Call(hdc, pen)
 						oldBrush, _, _ := selectObj.Call(hdc, fill)
-						roundRect.Call(hdc, uintptr(left), uintptr(top), uintptr(right), uintptr(bottom), uintptr(radius), uintptr(radius))
+						r := uintptr(sc(radius))
+						roundRect.Call(hdc, uintptr(sc(left)), uintptr(sc(top)), uintptr(sc(right)), uintptr(sc(bottom)), r, r)
 						selectObj.Call(hdc, oldBrush)
 						selectObj.Call(hdc, oldPen)
 						deleteObject.Call(pen)
 					}
 
 					// Monogram + Security Pill
-					drawBox(24, 24, 66, 66, 12, colAccent, brushMonogram)
-					drawBox(434, 20, 616, 68, 14, colBadgeBrd, brushBadge)
+					drawBox(32, 29, 86, 83, 14, colAccent, brushMonogram)
+					drawBox(578, 24, 828, 88, 16, colBadgeBrd, brushBadge)
 
 					// Progress Card Shadow + White Surface
-					drawBox(25, 107, 617, 397, 20, colCardShadow, brushCardShadow)
-					drawBox(24, 104, 616, 394, 20, colCardBrd, brushCard)
+					drawBox(34, 136, 830, 518, 22, colCardShadow, brushCardShadow)
+					drawBox(32, 132, 828, 514, 22, colCardBrd, brushCard)
 
-					// Visual Progress Bar Track (x: 46..594, y: 148..162)
-					trackLeft, trackTop, trackRight, trackBottom := 46, 148, 594, 162
-					drawBox(trackLeft, trackTop, trackRight, trackBottom, 8, colTrackBg, brushTrack)
+					// Visual Progress Bar Track (logical x: 60..800, y: 192..212)
+					trackLeft, trackTop, trackRight, trackBottom := 60, 192, 800, 212
+					drawBox(trackLeft, trackTop, trackRight, trackBottom, 10, colTrackBg, brushTrack)
 
 					pct := currentPct
 					if pct < 6 {
@@ -149,10 +153,10 @@ func ShowProgress(report *Report) (func(), error) {
 						pct = 100
 					}
 					fillRight := trackLeft + ((trackRight-trackLeft)*pct)/100
-					if fillRight < trackLeft+16 {
-						fillRight = trackLeft + 16
+					if fillRight < trackLeft+24 {
+						fillRight = trackLeft + 24
 					}
-					drawBox(trackLeft, trackTop, fillRight, trackBottom, 8, colFillBg, brushFill)
+					drawBox(trackLeft, trackTop, fillRight, trackBottom, 10, colFillBg, brushFill)
 
 					user.NewProc("EndPaint").Call(hwnd, uintptr(unsafe.Pointer(&ps)))
 				}
@@ -171,7 +175,7 @@ func ShowProgress(report *Report) (func(), error) {
 					setBkColor.Call(wparam, colHeader)
 					return brushHeader
 				case headerSubCtrl:
-					setTextColor.Call(wparam, rgb(148, 163, 184))
+					setTextColor.Call(wparam, rgb(203, 213, 225))
 					setBkColor.Call(wparam, colHeader)
 					return brushHeader
 				case badgeTitleCtrl:
@@ -179,7 +183,7 @@ func ShowProgress(report *Report) (func(), error) {
 					setBkColor.Call(wparam, colBadgeBg)
 					return brushBadge
 				case badgeSubCtrl:
-					setTextColor.Call(wparam, rgb(167, 243, 208))
+					setTextColor.Call(wparam, rgb(209, 250, 229))
 					setBkColor.Call(wparam, colBadgeBg)
 					return brushBadge
 				case cardTitleCtrl:
@@ -191,11 +195,11 @@ func ShowProgress(report *Report) (func(), error) {
 					setBkColor.Call(wparam, colCard)
 					return brushCard
 				case footerCtrl:
-					setTextColor.Call(wparam, rgb(148, 163, 184))
+					setTextColor.Call(wparam, rgb(100, 116, 139))
 					setBkColor.Call(wparam, colCanvas)
 					return brushCanvas
 				default:
-					setTextColor.Call(wparam, rgb(51, 65, 85))
+					setTextColor.Call(wparam, rgb(30, 41, 59))
 					setBkColor.Call(wparam, colCard)
 					return brushCard
 				}
@@ -227,21 +231,28 @@ func ShowProgress(report *Report) (func(), error) {
 		defer user.NewProc("UnregisterClassW").Call(uintptr(unsafe.Pointer(name)), instance)
 
 		style := uint32(0x10C80000)
-		desiredClient := winRect{Left: 0, Top: 0, Right: 640, Bottom: 436}
+		desiredClient := winRect{Left: 0, Top: 0, Right: int32(sc(baseW)), Bottom: int32(sc(baseH))}
 		user.NewProc("AdjustWindowRectEx").Call(uintptr(unsafe.Pointer(&desiredClient)), uintptr(style), 0, 0)
 		winW := int(desiredClient.Right - desiredClient.Left)
 		winH := int(desiredClient.Bottom - desiredClient.Top)
 
-		screenX, _, _ := user.NewProc("GetSystemMetrics").Call(0)
-		screenY, _, _ := user.NewProc("GetSystemMetrics").Call(1)
+		posX := int(workArea.Left) + (int(workArea.Right-workArea.Left)-winW)/2
+		posY := int(workArea.Top) + (int(workArea.Bottom-workArea.Top)-winH)/2
+		if posX < int(workArea.Left) {
+			posX = int(workArea.Left)
+		}
+		if posY < int(workArea.Top) {
+			posY = int(workArea.Top)
+		}
+
 		create := user.NewProc("CreateWindowExW")
 		hwnd, _, _ := create.Call(
 			0,
 			uintptr(unsafe.Pointer(name)),
 			uintptr(unsafe.Pointer(ptr("XPoint Remote — Ativando Suporte Remoto (v"+Version+")"))),
 			uintptr(style),
-			(screenX-uintptr(winW))/2,
-			(screenY-uintptr(winH))/2,
+			uintptr(posX),
+			uintptr(posY),
 			uintptr(winW),
 			uintptr(winH),
 			0,
@@ -260,41 +271,52 @@ func ShowProgress(report *Report) (func(), error) {
 		}
 		defer destroy.Call(hwnd)
 
-		headerFont, _, _ := gdi.NewProc("CreateFontW").Call(uintptr(int32ToPtr(-20)), 0, 0, 0, 700, 0, 0, 0, 1, 0, 0, 5, 0, uintptr(unsafe.Pointer(ptr("Segoe UI"))))
-		monoBrandFont, _, _ := gdi.NewProc("CreateFontW").Call(uintptr(int32ToPtr(-16)), 0, 0, 0, 800, 0, 0, 0, 1, 0, 0, 5, 0, uintptr(unsafe.Pointer(ptr("Segoe UI"))))
-		cardHeadFont, _, _ := gdi.NewProc("CreateFontW").Call(uintptr(int32ToPtr(-14)), 0, 0, 0, 700, 0, 0, 0, 1, 0, 0, 5, 0, uintptr(unsafe.Pointer(ptr("Segoe UI"))))
-		boldSmallFont, _, _ := gdi.NewProc("CreateFontW").Call(uintptr(int32ToPtr(-11)), 0, 0, 0, 700, 0, 0, 0, 1, 0, 0, 5, 0, uintptr(unsafe.Pointer(ptr("Segoe UI"))))
-		bodyFont, _, _ := gdi.NewProc("CreateFontW").Call(uintptr(int32ToPtr(-14)), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, uintptr(unsafe.Pointer(ptr("Segoe UI"))))
-		smallFont, _, _ := gdi.NewProc("CreateFontW").Call(uintptr(int32ToPtr(-12)), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, uintptr(unsafe.Pointer(ptr("Segoe UI"))))
-		for _, f := range []uintptr{headerFont, monoBrandFont, cardHeadFont, boldSmallFont, bodyFont, smallFont} {
+		makeFont := func(logicalPx int, weight uintptr) uintptr {
+			f, _, _ := gdi.NewProc("CreateFontW").Call(
+				uintptr(int32ToPtr(int32(sc(logicalPx)))),
+				0, 0, 0, weight, 0, 0, 0, 1, 0, 0, 5, 0,
+				uintptr(unsafe.Pointer(ptr("Segoe UI"))),
+			)
+			return f
+		}
+
+		headerFont := makeFont(-26, 700)
+		headerSubFont := makeFont(-15, 400)
+		monoBrandFont := makeFont(-20, 800)
+		badgeTitleFont := makeFont(-14, 700)
+		badgeSubFont := makeFont(-13, 500)
+		cardHeadFont := makeFont(-19, 700)
+		bodyFont := makeFont(-17, 500)
+		footerFont := makeFont(-13, 400)
+		for _, f := range []uintptr{headerFont, headerSubFont, monoBrandFont, badgeTitleFont, badgeSubFont, cardHeadFont, bodyFont, footerFont} {
 			if f != 0 {
 				defer deleteObject.Call(f)
 			}
 		}
 
 		addStatic := func(text string, x, y, w, h int, extra uint32, f uintptr) uintptr {
-			ctrl, _, _ := create.Call(0, uintptr(unsafe.Pointer(ptr("STATIC"))), uintptr(unsafe.Pointer(ptr(text))), uintptr(uint32(0x50000080)|extra), uintptr(x), uintptr(y), uintptr(w), uintptr(h), hwnd, 0, instance, 0)
+			ctrl, _, _ := create.Call(0, uintptr(unsafe.Pointer(ptr("STATIC"))), uintptr(unsafe.Pointer(ptr(text))), uintptr(uint32(0x50000080)|extra), uintptr(sc(x)), uintptr(sc(y)), uintptr(sc(w)), uintptr(sc(h)), hwnd, 0, instance, 0)
 			if f != 0 && ctrl != 0 {
 				user.NewProc("SendMessageW").Call(ctrl, 0x30, f, 0)
 			}
 			return ctrl
 		}
 
-		brandMonoCtrl = addStatic("XP", 29, 34, 32, 22, dtCenter, monoBrandFont)
-		headerTitleCtrl = addStatic("Finalizando Configuração", 80, 20, 340, 26, 0, headerFont)
-		headerSubCtrl = addStatic("Preparando acesso remoto seguro e registrando no painel", 80, 48, 348, 18, 0, smallFont)
-		badgeTitleCtrl = addStatic("● EM ANDAMENTO", 448, 27, 156, 16, 0, boldSmallFont)
-		badgeSubCtrl = addStatic("Aguarde alguns segundos", 448, 44, 156, 16, 0, smallFont)
+		brandMonoCtrl = addStatic("XP", 38, 43, 42, 28, dtCenter, monoBrandFont)
+		headerTitleCtrl = addStatic("Finalizando Configuração", 104, 23, 460, 36, 0, headerFont)
+		headerSubCtrl = addStatic("Preparando acesso remoto seguro e registrando no painel", 104, 63, 464, 24, 0, headerSubFont)
+		badgeTitleCtrl = addStatic("● EM ANDAMENTO", 598, 34, 214, 21, 0, badgeTitleFont)
+		badgeSubCtrl = addStatic("Aguarde alguns segundos", 598, 57, 214, 20, 0, badgeSubFont)
 
 		currentPct = report.ProgressPercent()
-		cardTitleCtrl = addStatic("Progresso da Ativação Automática", 46, 120, 460, 20, 0, cardHeadFont)
-		pctCtrl = addStatic(fmt.Sprintf("%d%%", currentPct), 530, 120, 64, 20, 0x00000002, cardHeadFont) // SS_RIGHT = 0x2
-		label = addStatic(report.ProgressText(), 46, 176, 548, 204, 0, bodyFont)
+		cardTitleCtrl = addStatic("Progresso da Ativação Automática", 60, 154, 610, 28, 0, cardHeadFont)
+		pctCtrl = addStatic(fmt.Sprintf("%d%%", currentPct), 690, 154, 110, 28, 0x00000002, cardHeadFont) // SS_RIGHT = 0x2
+		label = addStatic(report.ProgressText(), 60, 228, 740, 266, 0, bodyFont)
 		if label == 0 {
 			ready <- errors.New("progress text unavailable")
 			return
 		}
-		footerCtrl = addStatic("🔒 Credenciais protegidas com Windows DPAPI • Fechar esta janela apenas oculta o progresso", 24, 408, 592, 18, 0, smallFont)
+		footerCtrl = addStatic("🔒 Credenciais protegidas com Windows DPAPI • Fechar esta janela apenas oculta o progresso", 32, 528, 796, 20, 0, footerFont)
 
 		invalidate := user.NewProc("InvalidateRect")
 		invalidate.Call(hwnd, 0, 1)
@@ -316,7 +338,7 @@ func ShowProgress(report *Report) (func(), error) {
 				lastPct = pct
 				user.NewProc("SetWindowTextW").Call(pctCtrl, uintptr(unsafe.Pointer(ptr(fmt.Sprintf("%d%%", pct)))))
 				invalidate.Call(pctCtrl, 0, 1)
-				barRect := winRect{Left: 44, Top: 146, Right: 596, Bottom: 164}
+				barRect := winRect{Left: int32(sc(56)), Top: int32(sc(188)), Right: int32(sc(804)), Bottom: int32(sc(216))}
 				invalidate.Call(hwnd, uintptr(unsafe.Pointer(&barRect)), 0)
 			}
 			if text := report.ProgressText(); text != lastText {

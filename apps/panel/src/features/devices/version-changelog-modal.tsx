@@ -32,17 +32,17 @@ export interface ReleaseVersion {
 
 export const PLATFORM_RELEASES: ReleaseVersion[] = [
   {
-    version: 'v1.9.1 (EXE v1.4.4)',
+    version: 'v1.9.2 (EXE v1.4.5)',
     date: 'Dezembro 2026',
-    title: 'Novo Instalador Moderno & Simplificado, Camuflagem do config.ini e Nome Exato no Painel',
+    title: 'Novo Instalador Amplo High-DPI, Camuflagem do config.ini e Nome Exato no Painel',
     highlight:
       'Interface visual moderna e ultra-intuitiva no instalador Windows pedindo apenas Empresa e Nome do PC, camuflagem total dos dados do C:\\DataDivas\\config.ini na tela do cliente (mantendo o envio silencioso ao servidor) e preservação 100% fiel do nome digitado na lista de dispositivos.',
     isCurrent: true,
     items: [
       {
-        title: 'Interface Visual Moderna & Setup Simplificado em 2 Campos (EXE v1.4.4)',
+        title: 'Interface Visual Ampla High-DPI & Setup Simplificado em 2 Campos (EXE v1.4.5)',
         description:
-          'Novo design SaaS com cabeçalho Dark Slate, card elevado, campos limpos com anel de foco, 5 sugestões rápidas em 1 clique (Caixa 01, Caixa 02, Servidor, Balcão, Financeiro), pré-visualização ao vivo e barra gráfica de progresso.',
+          'Janela ampliada com escala automática High-DPI (100% a 200%), tipografia grande de alta legibilidade, cabeçalho Dark Slate, 5 sugestões rápidas em 1 clique (Caixa 01, Caixa 02, Servidor, Balcão, Financeiro), pré-visualização ao vivo e barra gráfica de progresso.',
         tag: 'UI/UX',
       },
       {

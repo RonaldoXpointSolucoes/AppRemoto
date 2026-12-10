@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net"
 	"net/http"
 	"os"
@@ -84,6 +85,65 @@ func rgb(r, g, b byte) uintptr {
 	return uintptr(uint32(r) | (uint32(g) << 8) | (uint32(b) << 16))
 }
 
+// computeUIScale detects monitor DPI (100%/125%/150%/175%/200%) and work area
+// so the installer window and fonts are always large, crisp and legible while
+// never overflowing smaller screens.
+func computeUIScale(user, gdi *windows.LazyDLL, baseW, baseH int) (func(int) int, winRect) {
+	dpiScale := 1.0
+	if getDC := user.NewProc("GetDC"); getDC.Find() == nil {
+		if hdc, _, _ := getDC.Call(0); hdc != 0 {
+			if getCaps := gdi.NewProc("GetDeviceCaps"); getCaps.Find() == nil {
+				if dpiX, _, _ := getCaps.Call(hdc, 88); dpiX >= 96 { // LOGPIXELSX = 88
+					dpiScale = float64(dpiX) / 96.0
+				}
+			}
+			user.NewProc("ReleaseDC").Call(0, hdc)
+		}
+	}
+
+	var workArea winRect
+	spiOk, _, _ := user.NewProc("SystemParametersInfoW").Call(0x0030, 0, uintptr(unsafe.Pointer(&workArea)), 0)
+	if spiOk == 0 || workArea.Right <= workArea.Left || workArea.Bottom <= workArea.Top {
+		sx, _, _ := user.NewProc("GetSystemMetrics").Call(0)
+		sy, _, _ := user.NewProc("GetSystemMetrics").Call(1)
+		workArea = winRect{Left: 0, Top: 0, Right: int32(sx), Bottom: int32(sy)}
+	}
+
+	workW := float64(workArea.Right - workArea.Left)
+	workH := float64(workArea.Bottom - workArea.Top)
+
+	scale := dpiScale
+	// Em monitores Full HD/QHD com escala 100%, amplia suavemente para manter ótima leitura
+	if workW >= 1600 && workH >= 900 {
+		comfortScale := math.Min(workW/1500.0, workH/860.0)
+		if comfortScale > scale {
+			scale = math.Min(comfortScale, dpiScale*1.25)
+		}
+	}
+
+	// Garante que a janela inteira (incluindo barra de título) nunca ultrapasse a área útil
+	maxScaleW := (workW - 40.0) / float64(baseW)
+	maxScaleH := (workH - 72.0) / float64(baseH)
+	maxFit := math.Min(maxScaleW, maxScaleH)
+	if maxFit > 0.75 && scale > maxFit {
+		scale = maxFit
+	}
+	if scale < 0.85 {
+		scale = 0.85
+	}
+
+	sc := func(v int) int {
+		if v == 0 {
+			return 0
+		}
+		if v < 0 {
+			return -int(math.Round(float64(-v) * scale))
+		}
+		return int(math.Round(float64(v) * scale))
+	}
+	return sc, workArea
+}
+
 func enableModernWindowFrame(hwnd uintptr) {
 	dwm := windows.NewLazySystemDLL("dwmapi.dll")
 	setAttr := dwm.NewProc("DwmSetWindowAttribute")
@@ -127,6 +187,9 @@ func promptInstallation(report *Report, _ GenericProvisioning) (*InstallationInp
 		dpiProc.Call()
 	}
 
+	const baseW, baseH = 860, 620
+	sc, workArea := computeUIScale(user, gdi, baseW, baseH)
+
 	create := user.NewProc("CreateWindowExW")
 	def := user.NewProc("DefWindowProcW")
 	send := user.NewProc("SendMessageW")
@@ -158,24 +221,24 @@ func promptInstallation(report *Report, _ GenericProvisioning) (*InstallationInp
 		}
 	}
 
-	// Paleta SaaS Premium (Dark Slate Header + Emerald CTA + Crisp White Card)
-	colCanvasBg := rgb(244, 246, 250)       // #F4F6FA Cool Slate Canvas
+	// Paleta SaaS Premium de Alto Contraste & Legibilidade
+	colCanvasBg := rgb(241, 245, 249)       // #F1F5F9 Cool Slate Canvas
 	colHeaderBg := rgb(15, 23, 42)          // #0F172A Deep Navy Slate Header
-	colHeaderAccent := rgb(16, 185, 129)    // #10B981 Emerald Top Accent
+	colHeaderAccent := rgb(16, 185, 129)    // #10B981 Emerald Top Stripe
 	colMonogramBg := rgb(30, 41, 59)        // #1E293B Brand Monogram Surface
 	colMonogramBrd := rgb(16, 185, 129)     // #10B981 Brand Monogram Border
 	colBadgeBg := rgb(6, 78, 59)            // #064E3B Dark Emerald Pill
-	colBadgeBorder := rgb(5, 150, 105)      // #059669 Emerald Pill Border
+	colBadgeBorder := rgb(16, 185, 129)     // #10B981 Emerald Pill Border
 	colCardShadow := rgb(226, 232, 240)     // #E2E8F0 Soft Elevation Shadow
 	colCardBg := rgb(255, 255, 255)         // #FFFFFF Pure White Card
-	colCardBorder := rgb(203, 213, 225)     // #CBD5E1 Card Hairline
+	colCardBorder := rgb(203, 213, 225)     // #CBD5E1 Card Border
 	colInputBg := rgb(255, 255, 255)        // #FFFFFF Input Interior
 	colInputBorder := rgb(148, 163, 184)    // #94A3B8 Resting Input Border
 	colInputFocus := rgb(2, 132, 199)       // #0284C7 Active Focus Ring
 	colPreviewWaitBg := rgb(240, 249, 255)  // #F0F9FF Waiting Info Pill
-	colPreviewWaitBrd := rgb(186, 230, 253) // #BAE6FD Waiting Info Border
+	colPreviewWaitBrd := rgb(125, 211, 252) // #7DD3FC Waiting Info Border
 	colPreviewOkBg := rgb(236, 253, 245)    // #ECFDF5 Ready Emerald Pill
-	colPreviewOkBrd := rgb(167, 243, 208)   // #A7F3D0 Ready Emerald Border
+	colPreviewOkBrd := rgb(110, 231, 183)   // #6EE7B7 Ready Emerald Border
 
 	createSolidBrush := gdi.NewProc("CreateSolidBrush")
 	deleteObject := gdi.NewProc("DeleteObject")
@@ -201,11 +264,11 @@ func promptInstallation(report *Report, _ GenericProvisioning) (*InstallationInp
 	}
 
 	chips := []quickChipOption{
-		{ID: 21, Label: "Caixa 01", X: 46, W: 84},
-		{ID: 22, Label: "Caixa 02", X: 138, W: 84},
-		{ID: 23, Label: "Servidor", X: 230, W: 84},
-		{ID: 24, Label: "Balcão", X: 322, W: 78},
-		{ID: 25, Label: "Financeiro", X: 408, W: 94},
+		{ID: 21, Label: "Caixa 01", X: 60, W: 116},
+		{ID: 22, Label: "Caixa 02", X: 188, W: 116},
+		{ID: 23, Label: "Servidor", X: 316, W: 116},
+		{ID: 24, Label: "Balcão", X: 444, W: 108},
+		{ID: 25, Label: "Financeiro", X: 564, W: 132},
 	}
 	chipHandles := make([]uintptr, len(chips))
 
@@ -228,7 +291,8 @@ func promptInstallation(report *Report, _ GenericProvisioning) (*InstallationInp
 		focusedEditID uint16
 		previewReady  bool
 		statusTone    int // 0=neutral, 1=ok, 2=warn/error
-		boldBtnFont   uintptr
+		primaryFont   uintptr
+		secondaryFont uintptr
 		chipFont      uintptr
 	)
 
@@ -253,7 +317,7 @@ func promptInstallation(report *Report, _ GenericProvisioning) (*InstallationInp
 			setText(previewCtrl, "✓  Aparecerá no painel do suporte como:   "+composed)
 		} else if comp != "" {
 			previewReady = false
-			setText(previewCtrl, "💡 Agora digite o nome deste computador (ou escolha uma sugestão acima).")
+			setText(previewCtrl, "💡 Agora digite o nome deste computador (ou clique em uma opção rápida acima).")
 		} else if mach != "" {
 			previewReady = false
 			setText(previewCtrl, "💡 Falta apenas informar o nome da sua empresa no primeiro campo.")
@@ -262,7 +326,7 @@ func promptInstallation(report *Report, _ GenericProvisioning) (*InstallationInp
 			setText(previewCtrl, "💡 Digite o nome da empresa e do computador para concluir em segundos.")
 		}
 		if wasReady != previewReady && hwnd != 0 {
-			rc := winRect{Left: 42, Top: 332, Right: 598, Bottom: 378}
+			rc := winRect{Left: int32(sc(54)), Top: int32(sc(440)), Right: int32(sc(806)), Bottom: int32(sc(498))}
 			invalidate.Call(hwnd, uintptr(unsafe.Pointer(&rc)), 0)
 		}
 		for _, ch := range chipHandles {
@@ -288,10 +352,9 @@ func promptInstallation(report *Report, _ GenericProvisioning) (*InstallationInp
 				user.NewProc("GetClientRect").Call(hwnd, uintptr(unsafe.Pointer(&rc)))
 				user.NewProc("FillRect").Call(hdc, uintptr(unsafe.Pointer(&rc)), brushCanvas)
 
-				// Top Dark Slate Header + Emerald Top Stripe
-				headerRect := winRect{Left: 0, Top: 0, Right: rc.Right, Bottom: 88}
+				headerRect := winRect{Left: 0, Top: 0, Right: rc.Right, Bottom: int32(sc(112))}
 				user.NewProc("FillRect").Call(hdc, uintptr(unsafe.Pointer(&headerRect)), brushHeader)
-				accentRect := winRect{Left: 0, Top: 0, Right: rc.Right, Bottom: 4}
+				accentRect := winRect{Left: 0, Top: 0, Right: rc.Right, Bottom: int32(sc(5))}
 				user.NewProc("FillRect").Call(hdc, uintptr(unsafe.Pointer(&accentRect)), brushHeaderAccent)
 
 				createPen := gdi.NewProc("CreatePen")
@@ -299,44 +362,50 @@ func promptInstallation(report *Report, _ GenericProvisioning) (*InstallationInp
 				roundRect := gdi.NewProc("RoundRect")
 
 				drawRoundedBox := func(left, top, right, bottom, radius int, borderCol uintptr, borderWidth int, fillBrush uintptr) {
-					pen, _, _ := createPen.Call(0, uintptr(borderWidth), borderCol)
+					bw := borderWidth
+					if bw > 1 {
+						bw = sc(borderWidth)
+						if bw < 2 {
+							bw = 2
+						}
+					}
+					pen, _, _ := createPen.Call(0, uintptr(bw), borderCol)
 					oldPen, _, _ := selectObj.Call(hdc, pen)
 					oldBrush, _, _ := selectObj.Call(hdc, fillBrush)
-					roundRect.Call(hdc, uintptr(left), uintptr(top), uintptr(right), uintptr(bottom), uintptr(radius), uintptr(radius))
+					r := uintptr(sc(radius))
+					roundRect.Call(hdc, uintptr(sc(left)), uintptr(sc(top)), uintptr(sc(right)), uintptr(sc(bottom)), r, r)
 					selectObj.Call(hdc, oldBrush)
 					selectObj.Call(hdc, oldPen)
 					deleteObject.Call(pen)
 				}
 
-				// Brand Monogram Box (XP)
-				drawRoundedBox(24, 24, 66, 66, 12, colMonogramBrd, 1, brushMonogram)
-
-				// Right Security Pill
-				drawRoundedBox(434, 20, 616, 68, 14, colBadgeBorder, 1, brushBadge)
+				// Brand Monogram Box (XP) + Right Security Pill
+				drawRoundedBox(32, 29, 86, 83, 14, colMonogramBrd, 1, brushMonogram)
+				drawRoundedBox(578, 24, 828, 88, 16, colBadgeBorder, 1, brushBadge)
 
 				// Soft Card Elevation Shadow + Main Pure White Card
-				drawRoundedBox(25, 107, 617, 389, 20, colCardShadow, 1, brushCardShadow)
-				drawRoundedBox(24, 104, 616, 386, 20, colCardBorder, 1, brushCard)
+				drawRoundedBox(34, 136, 830, 512, 22, colCardShadow, 1, brushCardShadow)
+				drawRoundedBox(32, 132, 828, 508, 22, colCardBorder, 1, brushCard)
 
-				// Input 1 Rounded Frame (Nome da Empresa)
+				// Input 1 Rounded Frame (Nome da sua Empresa)
 				if focusedEditID == 11 {
-					drawRoundedBox(46, 160, 594, 198, 10, colInputFocus, 2, brushInput)
+					drawRoundedBox(60, 210, 800, 262, 12, colInputFocus, 2, brushInput)
 				} else {
-					drawRoundedBox(46, 160, 594, 198, 10, colInputBorder, 1, brushInput)
+					drawRoundedBox(60, 210, 800, 262, 12, colInputBorder, 1, brushInput)
 				}
 
 				// Input 2 Rounded Frame (Nome deste Computador)
 				if focusedEditID == 12 {
-					drawRoundedBox(46, 252, 594, 290, 10, colInputFocus, 2, brushInput)
+					drawRoundedBox(60, 336, 800, 388, 12, colInputFocus, 2, brushInput)
 				} else {
-					drawRoundedBox(46, 252, 594, 290, 10, colInputBorder, 1, brushInput)
+					drawRoundedBox(60, 336, 800, 388, 12, colInputBorder, 1, brushInput)
 				}
 
 				// Live Preview Banner
 				if previewReady {
-					drawRoundedBox(46, 336, 594, 372, 12, colPreviewOkBrd, 1, brushPreviewOk)
+					drawRoundedBox(60, 446, 800, 492, 14, colPreviewOkBrd, 1, brushPreviewOk)
 				} else {
-					drawRoundedBox(46, 336, 594, 372, 12, colPreviewWaitBrd, 1, brushPreviewWait)
+					drawRoundedBox(60, 446, 800, 492, 14, colPreviewWaitBrd, 1, brushPreviewWait)
 				}
 
 				user.NewProc("EndPaint").Call(hwnd, uintptr(unsafe.Pointer(&ps)))
@@ -350,26 +419,27 @@ func promptInstallation(report *Report, _ GenericProvisioning) (*InstallationInp
 				isDisabled := (dis.ItemState & odsDisabled) != 0
 
 				var bgCol, borderCol, textCol uintptr
-				radius := 12
-				useFont := boldBtnFont
+				radius := sc(14)
+				useFont := secondaryFont
 
 				switch {
-				case dis.CtlID == 1: // Botão Primário: Confirmar e Instalar (Emerald SaaS)
+				case dis.CtlID == 1: // Botão Primário: Confirmar e Instalar
+					useFont = primaryFont
 					if isDisabled {
 						bgCol = rgb(167, 243, 208)
 						borderCol = rgb(167, 243, 208)
 						textCol = rgb(255, 255, 255)
 					} else if isPressed {
-						bgCol = rgb(4, 120, 87) // #047857
+						bgCol = rgb(4, 120, 87)
 						borderCol = rgb(4, 120, 87)
 						textCol = rgb(255, 255, 255)
 					} else {
-						bgCol = rgb(5, 150, 105) // #059669
+						bgCol = rgb(5, 150, 105)
 						borderCol = rgb(4, 120, 87)
 						textCol = rgb(255, 255, 255)
 					}
 				case dis.CtlID >= 21 && dis.CtlID <= 25: // Pílulas rápidas de nome do PC
-					radius = 13
+					radius = sc(18)
 					useFont = chipFont
 					btnLabel := readControlText(user, dis.HwndItem)
 					curMach := cleanHumanLabel(readControlText(user, machineEdit))
@@ -379,13 +449,13 @@ func promptInstallation(report *Report, _ GenericProvisioning) (*InstallationInp
 						borderCol = rgb(226, 232, 240)
 						textCol = rgb(148, 163, 184)
 					} else if isActiveChip || isPressed {
-						bgCol = rgb(224, 242, 254)     // #E0F2FE
-						borderCol = rgb(2, 132, 199)   // #0284C7
-						textCol = rgb(3, 105, 161)     // #0369A1
+						bgCol = rgb(224, 242, 254)
+						borderCol = rgb(2, 132, 199)
+						textCol = rgb(3, 105, 161)
 					} else {
-						bgCol = rgb(248, 250, 252)     // #F8FAFC
-						borderCol = rgb(203, 213, 225) // #CBD5E1
-						textCol = rgb(51, 65, 85)      // #334155
+						bgCol = rgb(248, 250, 252)
+						borderCol = rgb(148, 163, 184)
+						textCol = rgb(30, 41, 59)
 					}
 				default: // Botões Secundários (Testar Rede, Ver Log, Cancelar)
 					if isDisabled {
@@ -398,8 +468,8 @@ func promptInstallation(report *Report, _ GenericProvisioning) (*InstallationInp
 						textCol = rgb(15, 23, 42)
 					} else {
 						bgCol = rgb(255, 255, 255)
-						borderCol = rgb(203, 213, 225)
-						textCol = rgb(51, 65, 85)
+						borderCol = rgb(148, 163, 184)
+						textCol = rgb(30, 41, 59)
 					}
 				}
 
@@ -462,7 +532,7 @@ func promptInstallation(report *Report, _ GenericProvisioning) (*InstallationInp
 				setBkColor.Call(wparam, colHeaderBg)
 				return brushHeader
 			case headerSubCtrl:
-				setTextColor.Call(wparam, rgb(148, 163, 184))
+				setTextColor.Call(wparam, rgb(203, 213, 225))
 				setBkColor.Call(wparam, colHeaderBg)
 				return brushHeader
 			case badgeTitleCtrl:
@@ -470,7 +540,7 @@ func promptInstallation(report *Report, _ GenericProvisioning) (*InstallationInp
 				setBkColor.Call(wparam, colBadgeBg)
 				return brushBadge
 			case badgeSubCtrl:
-				setTextColor.Call(wparam, rgb(167, 243, 208))
+				setTextColor.Call(wparam, rgb(209, 250, 229))
 				setBkColor.Call(wparam, colBadgeBg)
 				return brushBadge
 			case lblCompany, lblMachine:
@@ -478,7 +548,7 @@ func promptInstallation(report *Report, _ GenericProvisioning) (*InstallationInp
 				setBkColor.Call(wparam, colCardBg)
 				return brushCard
 			case hintCompany, hintMachine:
-				setTextColor.Call(wparam, rgb(100, 116, 139))
+				setTextColor.Call(wparam, rgb(71, 85, 105))
 				setBkColor.Call(wparam, colCardBg)
 				return brushCard
 			case previewCtrl:
@@ -497,12 +567,12 @@ func promptInstallation(report *Report, _ GenericProvisioning) (*InstallationInp
 				case 2:
 					setTextColor.Call(wparam, rgb(185, 28, 28))
 				default:
-					setTextColor.Call(wparam, rgb(71, 85, 105))
+					setTextColor.Call(wparam, rgb(51, 65, 85))
 				}
 				setBkColor.Call(wparam, colCanvasBg)
 				return brushCanvas
 			case footerCtrl:
-				setTextColor.Call(wparam, rgb(148, 163, 184))
+				setTextColor.Call(wparam, rgb(100, 116, 139))
 				setBkColor.Call(wparam, colCanvasBg)
 				return brushCanvas
 			default:
@@ -529,13 +599,13 @@ func promptInstallation(report *Report, _ GenericProvisioning) (*InstallationInp
 				switch notif {
 				case enSetFocus:
 					focusedEditID = id
-					rc := winRect{Left: 42, Top: 156, Right: 598, Bottom: 296}
+					rc := winRect{Left: int32(sc(54)), Top: int32(sc(204)), Right: int32(sc(806)), Bottom: int32(sc(394))}
 					invalidate.Call(hwnd, uintptr(unsafe.Pointer(&rc)), 0)
 					return 0
 				case enKillFocus:
 					if focusedEditID == id {
 						focusedEditID = 0
-						rc := winRect{Left: 42, Top: 156, Right: 598, Bottom: 296}
+						rc := winRect{Left: int32(sc(54)), Top: int32(sc(204)), Right: int32(sc(806)), Bottom: int32(sc(394))}
 						invalidate.Call(hwnd, uintptr(unsafe.Pointer(&rc)), 0)
 					}
 					return 0
@@ -700,28 +770,18 @@ func promptInstallation(report *Report, _ GenericProvisioning) (*InstallationInp
 	defer user.NewProc("UnregisterClassW").Call(uintptr(unsafe.Pointer(name)), instance)
 
 	style := uint32(0x10C80000) // WS_VISIBLE | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX
-	desiredClient := winRect{Left: 0, Top: 0, Right: 640, Bottom: 476}
+	desiredClient := winRect{Left: 0, Top: 0, Right: int32(sc(baseW)), Bottom: int32(sc(baseH))}
 	user.NewProc("AdjustWindowRectEx").Call(uintptr(unsafe.Pointer(&desiredClient)), uintptr(style), 0, 0)
 	winW := int(desiredClient.Right - desiredClient.Left)
 	winH := int(desiredClient.Bottom - desiredClient.Top)
 
-	var workArea winRect
-	spiOk, _, _ := user.NewProc("SystemParametersInfoW").Call(0x0030, 0, uintptr(unsafe.Pointer(&workArea)), 0)
-	var posX, posY int
-	if spiOk != 0 && workArea.Right > workArea.Left && workArea.Bottom > workArea.Top {
-		posX = int(workArea.Left) + (int(workArea.Right-workArea.Left)-winW)/2
-		posY = int(workArea.Top) + (int(workArea.Bottom-workArea.Top)-winH)/2
-	} else {
-		screenX, _, _ := user.NewProc("GetSystemMetrics").Call(0)
-		screenY, _, _ := user.NewProc("GetSystemMetrics").Call(1)
-		posX = (int(screenX) - winW) / 2
-		posY = (int(screenY) - winH) / 2
+	posX := int(workArea.Left) + (int(workArea.Right-workArea.Left)-winW)/2
+	posY := int(workArea.Top) + (int(workArea.Bottom-workArea.Top)-winH)/2
+	if posX < int(workArea.Left) {
+		posX = int(workArea.Left)
 	}
-	if posX < 0 {
-		posX = 0
-	}
-	if posY < 0 {
-		posY = 0
+	if posY < int(workArea.Top) {
+		posY = int(workArea.Top)
 	}
 
 	hwnd, _, _ := create.Call(
@@ -747,22 +807,41 @@ func promptInstallation(report *Report, _ GenericProvisioning) (*InstallationInp
 		send.Call(hwnd, 0x80, 0, icon)
 	}
 
-	headerFont, _, _ := gdi.NewProc("CreateFontW").Call(uintptr(int32ToPtr(-20)), 0, 0, 0, 700, 0, 0, 0, 1, 0, 0, 5, 0, uintptr(unsafe.Pointer(ptr("Segoe UI"))))
-	monoBrandFont, _, _ := gdi.NewProc("CreateFontW").Call(uintptr(int32ToPtr(-16)), 0, 0, 0, 800, 0, 0, 0, 1, 0, 0, 5, 0, uintptr(unsafe.Pointer(ptr("Segoe UI"))))
-	labelFont, _, _ := gdi.NewProc("CreateFontW").Call(uintptr(int32ToPtr(-14)), 0, 0, 0, 700, 0, 0, 0, 1, 0, 0, 5, 0, uintptr(unsafe.Pointer(ptr("Segoe UI"))))
-	inputFont, _, _ := gdi.NewProc("CreateFontW").Call(uintptr(int32ToPtr(-16)), 0, 0, 0, 600, 0, 0, 0, 1, 0, 0, 5, 0, uintptr(unsafe.Pointer(ptr("Segoe UI"))))
-	boldBtnFont, _, _ = gdi.NewProc("CreateFontW").Call(uintptr(int32ToPtr(-13)), 0, 0, 0, 700, 0, 0, 0, 1, 0, 0, 5, 0, uintptr(unsafe.Pointer(ptr("Segoe UI"))))
-	chipFont, _, _ = gdi.NewProc("CreateFontW").Call(uintptr(int32ToPtr(-12)), 0, 0, 0, 600, 0, 0, 0, 1, 0, 0, 5, 0, uintptr(unsafe.Pointer(ptr("Segoe UI"))))
-	smallBoldFont, _, _ := gdi.NewProc("CreateFontW").Call(uintptr(int32ToPtr(-11)), 0, 0, 0, 700, 0, 0, 0, 1, 0, 0, 5, 0, uintptr(unsafe.Pointer(ptr("Segoe UI"))))
-	smallFont, _, _ := gdi.NewProc("CreateFontW").Call(uintptr(int32ToPtr(-12)), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, uintptr(unsafe.Pointer(ptr("Segoe UI"))))
+	makeFont := func(logicalPx int, weight uintptr) uintptr {
+		f, _, _ := gdi.NewProc("CreateFontW").Call(
+			uintptr(int32ToPtr(int32(sc(logicalPx)))),
+			0, 0, 0, weight, 0, 0, 0, 1, 0, 0, 5, 0,
+			uintptr(unsafe.Pointer(ptr("Segoe UI"))),
+		)
+		return f
+	}
 
-	for _, f := range []uintptr{headerFont, monoBrandFont, labelFont, inputFont, boldBtnFont, chipFont, smallBoldFont, smallFont} {
+	headerFont := makeFont(-26, 700)
+	headerSubFont := makeFont(-15, 400)
+	monoBrandFont := makeFont(-20, 800)
+	badgeTitleFont := makeFont(-14, 700)
+	badgeSubFont := makeFont(-13, 500)
+	labelFont := makeFont(-18, 700)
+	hintFont := makeFont(-15, 400)
+	inputFont := makeFont(-20, 600)
+	previewFont := makeFont(-15, 700)
+	primaryFont = makeFont(-16, 700)
+	secondaryFont = makeFont(-15, 600)
+	chipFont = makeFont(-15, 600)
+	statusFont := makeFont(-14, 700)
+	footerFont := makeFont(-13, 400)
+
+	for _, f := range []uintptr{
+		headerFont, headerSubFont, monoBrandFont, badgeTitleFont, badgeSubFont,
+		labelFont, hintFont, inputFont, previewFont, primaryFont, secondaryFont,
+		chipFont, statusFont, footerFont,
+	} {
 		if f != 0 {
 			defer deleteObject.Call(f)
 		}
 	}
 
-	controlWithFont := func(class, text string, x, y, w, h int, id uintptr, extra uint32, f uintptr) uintptr {
+	controlScaled := func(class, text string, x, y, w, h int, id uintptr, extra uint32, f uintptr) uintptr {
 		styleFlags := uint32(0x50000000) | extra
 		if class == "STATIC" {
 			styleFlags |= 0x00000080 // SS_NOPREFIX
@@ -772,10 +851,10 @@ func promptInstallation(report *Report, _ GenericProvisioning) (*InstallationInp
 			uintptr(unsafe.Pointer(ptr(class))),
 			uintptr(unsafe.Pointer(ptr(text))),
 			uintptr(styleFlags),
-			uintptr(x),
-			uintptr(y),
-			uintptr(w),
-			uintptr(h),
+			uintptr(sc(x)),
+			uintptr(sc(y)),
+			uintptr(sc(w)),
+			uintptr(sc(h)),
 			hwnd,
 			id,
 			instance,
@@ -787,62 +866,62 @@ func promptInstallation(report *Report, _ GenericProvisioning) (*InstallationInp
 		return value
 	}
 
-	// 1. Cabeçalho Dark Slate + Selo de Conexão Segura
-	brandMonoCtrl = controlWithFont("STATIC", "XP", 29, 34, 32, 22, 0, dtCenter, monoBrandFont)
-	headerTitleCtrl = controlWithFont("STATIC", "Ativar Suporte Remoto", 80, 20, 340, 26, 0, 0, headerFont)
-	headerSubCtrl = controlWithFont("STATIC", "Identifique sua empresa e este PC em segundos", 80, 48, 344, 18, 0, 0, smallFont)
+	// 1. Cabeçalho Amplo Dark Slate + Selo de Conexão Segura
+	brandMonoCtrl = controlScaled("STATIC", "XP", 38, 43, 42, 28, 0, dtCenter, monoBrandFont)
+	headerTitleCtrl = controlScaled("STATIC", "Ativar Suporte Remoto", 104, 23, 460, 36, 0, 0, headerFont)
+	headerSubCtrl = controlScaled("STATIC", "Identifique sua empresa e este PC em segundos", 104, 63, 464, 24, 0, 0, headerSubFont)
 
-	badgeTitleCtrl = controlWithFont("STATIC", "● CONEXÃO SEGURA", 448, 27, 156, 16, 0, 0, smallBoldFont)
-	badgeSubCtrl = controlWithFont("STATIC", "Criptografia TLS Ativa", 448, 44, 156, 16, 0, 0, smallFont)
+	badgeTitleCtrl = controlScaled("STATIC", "● CONEXÃO SEGURA", 598, 34, 214, 21, 0, 0, badgeTitleFont)
+	badgeSubCtrl = controlScaled("STATIC", "Criptografia TLS Ativa", 598, 57, 214, 20, 0, 0, badgeSubFont)
 
-	// 2. Card Principal Simplificado (Apenas Empresa + Nome do Computador)
-	lblCompany = controlWithFont("STATIC", "Nome da sua Empresa", 46, 118, 548, 19, 0, 0, labelFont)
-	hintCompany = controlWithFont("STATIC", "Ex.: Padaria Estrela, Mercado Central, Clínica Vida", 46, 138, 548, 16, 0, 0, smallFont)
-	companyEdit = controlWithFont("EDIT", "", 58, 168, 524, 23, 11, 0x00010080, inputFont)
+	// 2. Card Principal Amplo & Legível (Apenas Empresa + Nome do Computador)
+	lblCompany = controlScaled("STATIC", "Nome da sua Empresa", 60, 154, 740, 26, 0, 0, labelFont)
+	hintCompany = controlScaled("STATIC", "Ex.: Padaria Estrela, Mercado Central, Clínica Vida", 60, 182, 740, 22, 0, 0, hintFont)
+	companyEdit = controlScaled("EDIT", "", 76, 221, 708, 30, 11, 0x00010080, inputFont)
 	send.Call(companyEdit, emLimitText, 60, 0)
 
-	lblMachine = controlWithFont("STATIC", "Nome deste Computador (PC)", 46, 210, 548, 19, 0, 0, labelFont)
-	hintMachine = controlWithFont("STATIC", "Digite livremente ou clique em uma opção rápida abaixo:", 46, 230, 548, 16, 0, 0, smallFont)
-	machineEdit = controlWithFont("EDIT", "", 58, 260, 524, 23, 12, 0x00010080, inputFont)
+	lblMachine = controlScaled("STATIC", "Nome deste Computador (PC)", 60, 280, 740, 26, 0, 0, labelFont)
+	hintMachine = controlScaled("STATIC", "Digite livremente ou clique em uma opção rápida abaixo:", 60, 308, 740, 22, 0, 0, hintFont)
+	machineEdit = controlScaled("EDIT", "", 76, 347, 708, 30, 12, 0x00010080, inputFont)
 	send.Call(machineEdit, emLimitText, 60, 0)
 
 	for i, chip := range chips {
-		chipHandles[i] = controlWithFont("BUTTON", chip.Label, chip.X, 298, chip.W, 26, uintptr(chip.ID), bsOwnerDraw, chipFont)
+		chipHandles[i] = controlScaled("BUTTON", chip.Label, chip.X, 400, chip.W, 36, uintptr(chip.ID), bsOwnerDraw, chipFont)
 	}
 
-	previewCtrl = controlWithFont(
+	previewCtrl = controlScaled(
 		"STATIC",
 		"💡 Digite o nome da empresa e do computador para concluir em segundos.",
-		58,
-		345,
-		524,
-		18,
+		78,
+		457,
+		704,
+		24,
 		0,
 		0,
-		smallBoldFont,
+		previewFont,
 	)
 
-	// 3. Status Inline + Barra de Ações + Rodapé
-	statusLabel = controlWithFont("STATIC", "", 26, 394, 588, 17, 0, 0, smallBoldFont)
+	// 3. Status Inline + Barra de Ações Ampla + Rodapé
+	statusLabel = controlScaled("STATIC", "", 34, 515, 792, 22, 0, 0, statusFont)
 
-	checkBtn = controlWithFont("BUTTON", "Testar Rede", 24, 415, 112, 38, 3, 0x00010000|bsOwnerDraw, boldBtnFont)
-	logBtn = controlWithFont("BUTTON", "Ver Log", 144, 415, 88, 38, 4, 0x00010000|bsOwnerDraw, boldBtnFont)
+	checkBtn = controlScaled("BUTTON", "Testar Rede", 32, 542, 148, 48, 3, 0x00010000|bsOwnerDraw, secondaryFont)
+	logBtn = controlScaled("BUTTON", "Ver Log", 192, 542, 118, 48, 4, 0x00010000|bsOwnerDraw, secondaryFont)
 	_ = logBtn
-	cancelBtn = controlWithFont("BUTTON", "Cancelar", 308, 415, 102, 38, 2, 0x00010000|bsOwnerDraw, boldBtnFont)
+	cancelBtn = controlScaled("BUTTON", "Cancelar", 416, 542, 134, 48, 2, 0x00010000|bsOwnerDraw, secondaryFont)
 	_ = cancelBtn
-	installBtn = controlWithFont("BUTTON", "✓  Confirmar e Instalar", 420, 415, 196, 38, 1, 0x00010000|bsOwnerDraw, boldBtnFont)
+	installBtn = controlScaled("BUTTON", "✓  Confirmar e Instalar", 562, 542, 266, 48, 1, 0x00010000|bsOwnerDraw, primaryFont)
 	_ = installBtn
 
-	footerCtrl = controlWithFont(
+	footerCtrl = controlScaled(
 		"STATIC",
 		"XPoint Remote v"+Version+"  •  Acesso Remoto Protegido Ponta a Ponta  •  XPoint Soluções",
-		24,
-		458,
-		592,
-		15,
+		32,
+		597,
+		796,
+		19,
 		0,
 		0,
-		smallFont,
+		footerFont,
 	)
 
 	invalidate.Call(hwnd, 0, 1)

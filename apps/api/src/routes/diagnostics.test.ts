@@ -70,7 +70,7 @@ test('GET /v1/diagnostics/telemetry rejects unauthenticated calls and returns st
   });
   assert.equal(authRes.statusCode, 200);
   const body = authRes.json();
-  assert.equal(body.version, 'v1.9.1');
+  assert.equal(body.version, 'v1.9.2');
   assert.equal(body.appwrite.status, 'online');
   assert.equal(body.appwrite.latencyMs, 14);
   assert.equal(body.appwrite.totalDevicesCount, 12);

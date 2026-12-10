@@ -346,7 +346,7 @@ export function GenericInstallerDownload({ service, onSessionExpired }: { servic
 
   return <section className="automatic-setup" aria-labelledby="generic-setup-title">
     <div className="setup-introduction">
-      <p className="eyebrow">Instalador completo 1.4.4 · Windows 10/11 (64 e 32 bits) & Windows 7 · Interface Moderna Simplificada</p>
+      <p className="eyebrow">Instalador completo 1.4.5 · Windows 10/11 (64 e 32 bits) & Windows 7 · Interface Moderna Simplificada</p>
       <h1 id="generic-setup-title">Um instalador para todos os computadores.</h1>
       <p>Baixe uma vez e use o mesmo arquivo nos computadores dos clientes. Com nova interface moderna e simplificada, o usuário informa apenas o <strong>Nome da Empresa</strong> e o <strong>Nome do PC</strong> — aparecendo exatamente assim na sua lista de dispositivos, enquanto os dados técnicos da máquina continuam sincronizados silenciosamente em segundo plano.</p>
     </div>
@@ -359,7 +359,7 @@ export function GenericInstallerDownload({ service, onSessionExpired }: { servic
       <div className="installer-options-section">
         <div className="installer-options-header">
           <h2 className="installer-options-title">Opções de Download por Sistema Operacional</h2>
-          <span className="installer-version-pill">EXE v1.4.4 · Coolify Direct + Google Drive</span>
+          <span className="installer-version-pill">EXE v1.4.5 · Coolify Direct + Google Drive</span>
         </div>
         <ul className="installer-options-list" aria-label="Lista de instaladores disponíveis">
           <li className="installer-option-card installer-option-recommended">
@@ -368,7 +368,7 @@ export function GenericInstallerDownload({ service, onSessionExpired }: { servic
                 <span className="installer-badge installer-badge-emerald">
                   <Monitor aria-hidden="true" size={13} /> Recomendado · 64 bits (x64)
                 </span>
-                <span className="installer-badge installer-badge-neutral">EXE v1.4.4</span>
+                <span className="installer-badge installer-badge-neutral">EXE v1.4.5</span>
                 <span className="installer-badge installer-badge-neutral">30,9 MB</span>
                 <span className="installer-badge installer-badge-neutral">RustDesk 1.4.9</span>
               </div>
@@ -399,7 +399,7 @@ export function GenericInstallerDownload({ service, onSessionExpired }: { servic
                 <span className="installer-badge installer-badge-amber">
                   <ShieldCheck aria-hidden="true" size={13} /> Windows 7 (32 e 64 bits)
                 </span>
-                <span className="installer-badge installer-badge-neutral">EXE v1.4.4</span>
+                <span className="installer-badge installer-badge-neutral">EXE v1.4.5</span>
                 <span className="installer-badge installer-badge-neutral">18,6 MB</span>
                 <span className="installer-badge installer-badge-neutral">RustDesk 1.4.9 Sciter</span>
               </div>
@@ -426,7 +426,7 @@ export function GenericInstallerDownload({ service, onSessionExpired }: { servic
                 <span className="installer-badge installer-badge-cyan">
                   <Cpu aria-hidden="true" size={13} /> Sistemas 32 bits (x86)
                 </span>
-                <span className="installer-badge installer-badge-neutral">EXE v1.4.4</span>
+                <span className="installer-badge installer-badge-neutral">EXE v1.4.5</span>
                 <span className="installer-badge installer-badge-neutral">18,6 MB</span>
                 <span className="installer-badge installer-badge-neutral">RustDesk 1.4.9 x86</span>
               </div>
@@ -456,8 +456,8 @@ export function GenericInstallerDownload({ service, onSessionExpired }: { servic
             <strong>Dados do Último Update & Armazenamento</strong>
           </div>
           <ul className="installer-meta-list">
-            <li><span>Versão do Instalador (EXE):</span> <strong>v1.4.4 (Build Produção)</strong></li>
-            <li><span>Versão da Plataforma:</span> <strong>v1.9.1</strong></li>
+            <li><span>Versão do Instalador (EXE):</span> <strong>v1.4.5 (Build Produção)</strong></li>
+            <li><span>Versão da Plataforma:</span> <strong>v1.9.2</strong></li>
             <li><span>Infraestrutura de Download:</span> <strong>Coolify Direct + Espelho Google Drive (Sem Vercel)</strong></li>
             <li><span>Motor RustDesk Embutido:</span> <strong>v1.4.9 (Servidor XPoint Pré-configurado)</strong></li>
             <li><span>Arquiteturas Homologadas:</span> <strong>Win 10/11 (x64), Win 7 (32/64 bits) e PC 32 bits (x86)</strong></li>
@@ -476,7 +476,7 @@ export function GenericInstallerDownload({ service, onSessionExpired }: { servic
               {gdriveStatus?.storageQuota ? ` · Espaço: ${gdriveStatus.storageQuota.usedGb} GB usados${gdriveStatus.storageQuota.totalGb ? ` de ${gdriveStatus.storageQuota.totalGb} GB` : ''}` : ''}
             </p>
             <div className="flex flex-wrap gap-2 items-center text-xs opacity-90">
-              <span className="inline-flex items-center gap-1"><FolderTree size={13} /> <code>AppRemoto-XPoint/01-Instaladores-Publicos/v1.4.4/</code></span>
+              <span className="inline-flex items-center gap-1"><FolderTree size={13} /> <code>AppRemoto-XPoint/01-Instaladores-Publicos/v1.4.5/</code></span>
               <span className="inline-flex items-center gap-1"><Globe size={13} /> Links públicos (<code>anyone: reader</code>)</span>
             </div>
             {mirrorEntries.length > 0 && (
@@ -509,13 +509,13 @@ export function GenericInstallerDownload({ service, onSessionExpired }: { servic
       <div className="installer-release-card">
         <div className="installer-release-card-header">
           <Sparkles aria-hidden="true" size={16} className="text-cyan-400" />
-          <strong>O Que Há de Novo na v1.9.1 (Novo Instalador Simplificado &amp; Camuflagem Visual EXE v1.4.4)</strong>
+          <strong>O Que Há de Novo na v1.9.2 (Novo Instalador Simplificado &amp; Camuflagem Visual EXE v1.4.5)</strong>
         </div>
         <ul className="installer-whatsnew-list">
           <li>
             <CheckCircle2 aria-hidden="true" size={15} className="installer-check-icon" />
             <div>
-              <strong>Interface Visual Moderna em 2 Campos (EXE v1.4.4):</strong> O instalador agora solicita apenas o <strong>Nome da Empresa</strong> e o <strong>Nome deste Computador (PC)</strong> com opções rápidas em 1 clique e barra de progresso visual, entregando uma experiência limpa e imediata para o cliente.
+              <strong>Interface Visual Moderna em 2 Campos (EXE v1.4.5):</strong> O instalador agora solicita apenas o <strong>Nome da Empresa</strong> e o <strong>Nome deste Computador (PC)</strong> com opções rápidas em 1 clique e barra de progresso visual, entregando uma experiência limpa e imediata para o cliente.
             </div>
           </li>
           <li>
@@ -527,7 +527,7 @@ export function GenericInstallerDownload({ service, onSessionExpired }: { servic
           <li>
             <CheckCircle2 aria-hidden="true" size={15} className="installer-check-icon" />
             <div>
-              <strong>Nome Exato na Lista de Dispositivos (v1.9.1):</strong> O computador passa a aparecer no painel exatamente com o nome digitado e confirmado pelo usuário na instalação, sem truncamento a 15 caracteres nem sobrescrita automática.
+              <strong>Nome Exato na Lista de Dispositivos (v1.9.2):</strong> O computador passa a aparecer no painel exatamente com o nome digitado e confirmado pelo usuário na instalação, sem truncamento a 15 caracteres nem sobrescrita automática.
             </div>
           </li>
         </ul>
