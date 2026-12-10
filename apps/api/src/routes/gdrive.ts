@@ -77,7 +77,7 @@ export function registerGDriveRoutes(
       const backupPayload = {
         exportedAt: new Date().toISOString(),
         exportedBy: request.technician.displayName,
-        platformVersion: 'v1.9.0',
+        platformVersion: 'v1.9.1',
         organizationsCount: request.technician.organizations.length,
         telemetrySummary: telemetry
           ? {

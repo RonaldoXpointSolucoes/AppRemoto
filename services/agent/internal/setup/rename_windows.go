@@ -170,34 +170,25 @@ func copyTextToClipboard(text string) bool {
 func PromptCompletionAndOptionalReboot(logPath string) {
 	_, rdID, _ := discoverLocalMachineContext()
 	copied := copyTextToClipboard(rdID)
-	ps, err := paths()
-	if err != nil {
-		summary := "Configuracao concluida. O computador esta disponivel na lista Dispositivos do painel XPoint."
-		if rdID != "" {
-			summary += fmt.Sprintf("\n\nID RustDesk: %s", rdID)
-			if copied {
-				summary += " (copiado para a área de transferência)"
+	displayLabel := ""
+	if ps, err := paths(); err == nil {
+		if raw, readErr := readPrivate(filepath.Join(ps.Data, "installation.json"), 4096); readErr == nil {
+			var reg receipt
+			if json.Unmarshal(raw, &reg) == nil && reg.DeviceDisplayName != "" {
+				displayLabel = reg.DeviceDisplayName
 			}
 		}
-		summary += "\n\nLog: " + logPath
-		Message(summary)
-		return
 	}
-	state, err := LoadNamingState(ps)
-	summary := "✅ Configuração concluída com sucesso!\nO computador já está online e disponível na lista Dispositivos do painel XPoint."
-	if err == nil && state.WindowsHostnameDesejado != "" {
-		summary += fmt.Sprintf("\n\n• Identificação no Painel: %s (%s)", state.WindowsHostnameDesejado, RoleDefinitionByCode(state.Role).Label)
-		if state.RazaoSocial != "" {
-			summary += fmt.Sprintf("\n• Empresa: %s", state.RazaoSocial)
-		}
+	summary := "✅ Instalação concluída com sucesso!\nEste computador já está online e pronto para atendimento no painel XPoint."
+	if displayLabel != "" {
+		summary += fmt.Sprintf("\n\n• Identificação no Painel: %s", displayLabel)
 	}
 	if rdID != "" {
-		summary += fmt.Sprintf("\n• ID RustDesk: %s", rdID)
+		summary += fmt.Sprintf("\n• Código de Acesso (ID): %s", rdID)
 		if copied {
 			summary += " (copiado automaticamente para Ctrl+V)"
 		}
 	}
-	summary += "\n• Boas Práticas Aplicadas: Firewall Windows liberado e suspensão de energia AC desativada."
 	summary += "\n\nLog: " + logPath
 	Message(summary)
 }

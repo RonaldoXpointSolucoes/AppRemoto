@@ -32,12 +32,39 @@ export interface ReleaseVersion {
 
 export const PLATFORM_RELEASES: ReleaseVersion[] = [
   {
+    version: 'v1.9.1 (EXE v1.4.4)',
+    date: 'Dezembro 2026',
+    title: 'Novo Instalador Moderno & Simplificado, Camuflagem do config.ini e Nome Exato no Painel',
+    highlight:
+      'Interface visual moderna e ultra-intuitiva no instalador Windows pedindo apenas Empresa e Nome do PC, camuflagem total dos dados do C:\\DataDivas\\config.ini na tela do cliente (mantendo o envio silencioso ao servidor) e preservação 100% fiel do nome digitado na lista de dispositivos.',
+    isCurrent: true,
+    items: [
+      {
+        title: 'Interface Visual Moderna & Setup Simplificado em 2 Campos (EXE v1.4.4)',
+        description:
+          'Novo design SaaS com cabeçalho Dark Slate, card elevado, campos limpos com anel de foco, 5 sugestões rápidas em 1 clique (Caixa 01, Caixa 02, Servidor, Balcão, Financeiro), pré-visualização ao vivo e barra gráfica de progresso.',
+        tag: 'UI/UX',
+      },
+      {
+        title: 'Camuflagem Visual do config.ini com Sincronização Silenciosa',
+        description:
+          'Os dados técnicos do C:\\DataDivas\\config.ini (CNPJ, Razão Social, Serial, IP DataDivas, Banco e Certificado A1) deixam de ser exibidos na tela do instalador para não complicar o usuário final, continuando enviados silenciosamente ao servidor.',
+        tag: 'Segurança',
+      },
+      {
+        title: 'Nome Digitado pelo Usuário Aparece Exatamente Igual no Painel',
+        description:
+          'Bloqueio automático da etiqueta amigável ([nome_editado:1]) no momento da instalação para que o nome informado pelo cliente nunca seja truncado a 15 caracteres nem sobrescrito por Nome Fantasia/Demo do config.ini.',
+        tag: 'Novo',
+      },
+    ],
+  },
+  {
     version: 'v1.9.0 (EXE v1.4.3)',
     date: 'Novembro 2026',
     title: 'Presença Real via HBBS, Preflight de Conexão Coerente & Auto-Cura do Serviço RustDesk',
     highlight:
       'Eliminação de falso "Online" quando o peer RustDesk não responde no servidor XPoint, diagnóstico claro (RUSTDESK_PEER_OFFLINE) com opção de reteste ou abertura forçada antes do erro genérico do cliente, e auto-recuperação contínua do serviço RustDesk no agente Windows.',
-    isCurrent: true,
     items: [
       {
         title: 'Presença Cruzada Real (Agente HTTP + Servidor RustDesk HBBS)',

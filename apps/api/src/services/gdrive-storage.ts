@@ -268,7 +268,7 @@ export function createGDriveStorageService(options?: {
     const rootName = env.GDRIVE_ROOT_FOLDER_NAME?.trim() || 'AppRemoto-XPoint';
     const root = env.GDRIVE_ROOT_FOLDER_ID?.trim() || (await findOrCreateFolder(rootName, undefined, false));
     const installersPublicRoot = await findOrCreateFolder('01-Instaladores-Publicos', root, true);
-    const versionRoot = await findOrCreateFolder('v1.4.3', installersPublicRoot, true);
+    const versionRoot = await findOrCreateFolder('v1.4.4', installersPublicRoot, true);
     const [x64, win7, x86, setupLite, customPackages, backups, logs] = await Promise.all([
       findOrCreateFolder('Windows-10-11-x64', versionRoot, true),
       findOrCreateFolder('Windows-7-SP1', versionRoot, true),

@@ -2,7 +2,8 @@ import { reconfigureExistingDevice } from './reconfigure-device.ts';
 import { randomInt, randomUUID, timingSafeEqual } from 'node:crypto';
 import { ReconfigureRequestSchema, type ReconfigureRequest, type ReconfigureResponse, EnrollRequestSchema, EnrollResponseSchema,
   GenericPasswordRequestSchema, type GenericPasswordRequest, type GenericPasswordResponse, type ConfirmGenericPasswordResponse,
-  mergeDataDivasIntoNotes, type EnrollRequest, type EnrollResponse } from '@appremoto/contracts';
+  encodeDeviceAccessNotes, extractDataDivasFromNotes, extractDeviceAccessPolicy, mergeDataDivasIntoNotes,
+  type EnrollRequest, type EnrollResponse } from '@appremoto/contracts';
 import { enrollmentId, IndeterminateEnrollmentWrite, sameEnrollmentState,
   type HeartbeatTokenRepository, type EnrollmentRepository, type EnrollmentToken, type EnrollmentKind, type EnrollmentData } from '../repositories/enrollment.ts';
 import { rotateGenericPassword } from './generic-password.ts';
@@ -203,9 +204,24 @@ export function createEnrollmentService(dependencies: EnrollmentDependencies): E
           device_id: deviceId, device_uuid: request.deviceUuid, status: 'pending', token_use_consumed: false,
           expected_use_count: token.use_count + 1, recovery_frozen: false };
         await write('enrollment_receipts', receiptId, pending, receipt);
+        const existingNotes = typeof device?.notes === 'string' ? device.notes : null;
+        const isGenericInstall = typeof token.generic_installer_id === 'string' && token.generic_installer_id.length > 0;
+        let baseNotes: string | null = existingNotes;
+        if (isGenericInstall) {
+          const { datadivas: prevDd } = extractDataDivasFromNotes(existingNotes);
+          const prevPolicy = extractDeviceAccessPolicy(existingNotes);
+          const encodedClean = encodeDeviceAccessNotes({
+            folderName: prevPolicy.folderName,
+            adminOnlyAccess: prevPolicy.adminOnlyAccess,
+            accessPasswordHash: prevPolicy.accessPasswordHash,
+            customDisplayName: true,
+            notes: prevPolicy.cleanNotes,
+          });
+          baseNotes = prevDd ? mergeDataDivasIntoNotes(encodedClean, prevDd) : encodedClean;
+        }
         const mergedNotes = request.datadivas
-          ? mergeDataDivasIntoNotes(typeof device?.notes === 'string' ? device.notes : null, request.datadivas)
-          : (typeof device?.notes === 'string' ? device.notes : undefined);
+          ? mergeDataDivasIntoNotes(baseNotes, request.datadivas)
+          : (baseNotes ?? undefined);
         await write('devices', deviceId, { organization_id: token.organization_id, device_uuid: request.deviceUuid,
           display_name: request.displayName, hostname: request.hostname, operating_system: request.operatingSystem,
           os_version: request.osVersion, agent_version: request.agentVersion, rustdesk_id: request.rustdeskId,

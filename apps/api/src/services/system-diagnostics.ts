@@ -337,7 +337,7 @@ export function createSystemDiagnosticsService(hooks: SystemDiagnosticsHooks): S
 
     return {
       timestamp: new Date(now).toISOString(),
-      version: 'v1.9.0',
+      version: 'v1.9.1',
       selfHealing: {
         status: appwriteProbe.ok && anyPortReachable ? 'active' : 'degraded',
         autoHealedEventsCount,

@@ -97,7 +97,7 @@ export function createInitialLogs(): CockpitLogEntry[] {
       level: 'success',
       component: 'SERVIDOR NODE.JS',
       message:
-        '[SelfHealingEngine] Motor de inteligência de erros, diagnóstico de causa-raiz e auto-recuperação v1.9.0 ativo.',
+        '[SelfHealingEngine] Motor de inteligência de erros, diagnóstico de causa-raiz e auto-recuperação v1.9.1 ativo.',
       autoRemediation:
         'Reaper de guardas órfãs (>180s), coletor TTL de caches em memória e fallback automático de leitura Appwrite operacionais.',
       details: {
@@ -486,7 +486,7 @@ export async function fetchCockpitTelemetry(service: DeviceDirectoryService): Pr
     api: {
       status: 'online',
       endpoint: 'https://qyrjepou8xchzlfirsbrhwr9.179.199.142.157.sslip.io',
-      version: 'v1.9.0',
+      version: 'v1.9.1',
       heapUsedMb: 42,
       rssMb: 96,
       avgHeartbeatLatencyMs: 14,

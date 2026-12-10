@@ -32,7 +32,8 @@ function isGenericOrAutoDisplayName(name: string, rustdeskId?: string): boolean 
 export function scoreDeviceForDeduplication(dev: DeviceView): number {
   let score = 0;
   const policy = extractDeviceAccessPolicy(dev.notes);
-  if (dev.customDisplayName || policy.customDisplayName) {
+  const isCustomNamed = Boolean(dev.customDisplayName || policy.customDisplayName);
+  if (isCustomNamed) {
     score += 1000;
   }
   if (dev.status === 'ONLINE') {
@@ -55,7 +56,7 @@ export function scoreDeviceForDeduplication(dev: DeviceView): number {
   const display = (dev.displayName || '').trim();
   if (display && !isGenericOrAutoDisplayName(display, dev.rustdeskId)) {
     score += 35;
-    if (/^[A-Z0-9À-Ú]+(?:-[A-Z0-9À-Ú]+)+$/.test(display) && display === display.toUpperCase()) {
+    if (!isCustomNamed && /^[A-Z0-9À-Ú]+(?:-[A-Z0-9À-Ú]+)+$/.test(display) && display === display.toUpperCase()) {
       score += 25;
     }
   }
@@ -93,11 +94,39 @@ function mergeCleanNotes(primaryNotes?: string | null, secondaryNotes?: string |
 }
 
 export function mergeDuplicateDeviceViews(a: DeviceView, b: DeviceView): DeviceView {
+  const customA = Boolean(a.customDisplayName || extractDeviceAccessPolicy(a.notes).customDisplayName);
+  const customB = Boolean(b.customDisplayName || extractDeviceAccessPolicy(b.notes).customDisplayName);
   const scoreA = scoreDeviceForDeduplication(a);
   const scoreB = scoreDeviceForDeduplication(b);
   let primary = a;
   let secondary = b;
-  if (scoreB > scoreA) {
+  if (customA && customB) {
+    const onA = a.status === 'ONLINE' ? 1 : 0;
+    const onB = b.status === 'ONLINE' ? 1 : 0;
+    if (onB !== onA) {
+      if (onB > onA) {
+        primary = b;
+        secondary = a;
+      }
+    } else {
+      const seenA = a.lastSeenAt ? Date.parse(a.lastSeenAt) : NaN;
+      const seenB = b.lastSeenAt ? Date.parse(b.lastSeenAt) : NaN;
+      const createdA = a.createdAt ? Date.parse(a.createdAt) : NaN;
+      const createdB = b.createdAt ? Date.parse(b.createdAt) : NaN;
+      if (Number.isFinite(seenA) && Number.isFinite(seenB) && Math.abs(seenB - seenA) > 1000) {
+        if (seenB > seenA) {
+          primary = b;
+          secondary = a;
+        }
+      } else if (Number.isFinite(createdB) && (!Number.isFinite(createdA) || createdB > createdA)) {
+        primary = b;
+        secondary = a;
+      } else if (scoreB > scoreA) {
+        primary = b;
+        secondary = a;
+      }
+    }
+  } else if (scoreB > scoreA) {
     primary = b;
     secondary = a;
   } else if (scoreB === scoreA) {

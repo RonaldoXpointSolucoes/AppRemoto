@@ -166,10 +166,10 @@ export async function GET(request: NextRequest) {
         ? 'complete-manifest-x86.json'
         : 'complete-manifest.json';
     const defaultExePath = isWin7
-      ? '/installers/xpoint-complete-1.4.3-win7.exe'
+      ? '/installers/xpoint-complete-1.4.4-win7.exe'
       : isX86
-        ? '/installers/xpoint-complete-1.4.3-x86.exe'
-        : '/installers/xpoint-complete-1.4.3.exe';
+        ? '/installers/xpoint-complete-1.4.4-x86.exe'
+        : '/installers/xpoint-complete-1.4.4.exe';
     const downloadFilename = isWin7
       ? 'XPoint-Instalar-Completo-Win7.exe'
       : isX86

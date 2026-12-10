@@ -13,13 +13,11 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"syscall"
 	"time"
 	"unsafe"
 
-	"github.com/RonaldoXpointSolucoes/AppRemoto/services/agent/internal/api"
 	"github.com/RonaldoXpointSolucoes/AppRemoto/services/agent/internal/rustdesk"
 	"golang.org/x/sys/windows"
 )
@@ -27,31 +25,20 @@ import (
 var ErrInputCancelled = errors.New("installation cancelled before changes")
 
 const (
-	wmAppDiagDone    = 0x8001
-	wmAppContextDone = 0x8002
-	wmAppReserveDone = 0x8003
+	wmAppDiagDone = 0x8001
 
-	wmPaint           = 0x000F
-	wmEraseBkgnd      = 0x0014
-	wmDrawItem        = 0x002B
-	wmCtlColorEdit    = 0x0133
-	wmCtlColorListBox = 0x0134
-	wmCtlColorBtn     = 0x0135
-	wmCtlColorStatic  = 0x0138
+	wmPaint          = 0x000F
+	wmEraseBkgnd     = 0x0014
+	wmDrawItem       = 0x002B
+	wmCtlColorEdit   = 0x0133
+	wmCtlColorBtn    = 0x0135
+	wmCtlColorStatic = 0x0138
 
-	cbAddString       = 0x0143
-	cbResetContent    = 0x014B
-	cbGetCurSel       = 0x0147
-	cbSetCurSel       = 0x014E
-	cbSetDroppedWidth = 0x0160
-	cbnSelChange      = 1
-
-	lbAddString          = 0x0180
-	lbResetContent       = 0x0184
-	lbSetHorizontalExent = 0x0194
-
+	enSetFocus  = 0x0100
+	enKillFocus = 0x0200
 	enChange    = 0x0300
 	emLimitText = 0x00C5
+	emSetSel    = 0x00B1
 
 	bsOwnerDraw = 0x0000000B
 	odsSelected = 0x0001
@@ -87,12 +74,10 @@ type drawItemStruct struct {
 	ItemData   uintptr
 }
 
-type operationChoice struct {
-	Mode             string
-	Label            string
-	ReplacesDeviceID string
-	PresetRole       string
-	PresetName       string
+type quickChipOption struct {
+	ID    uint16
+	Label string
+	X, W  int
 }
 
 func rgb(r, g, b byte) uintptr {
@@ -108,45 +93,6 @@ func enableModernWindowFrame(hwnd uintptr) {
 	// DWMWA_WINDOW_CORNER_PREFERENCE (33) = DWMWCP_ROUND (2)
 	cornerPref := uint32(2)
 	setAttr.Call(hwnd, 33, uintptr(unsafe.Pointer(&cornerPref)), 4)
-}
-
-func formatDataDivasLines(dd *api.DataDivasInfo, currentHost string) (string, string) {
-	hostText := currentHost
-	if hostText == "" {
-		hostText = "Não identificado"
-	}
-	if dd == nil {
-		return "Arquivo C:\\DataDivas\\config.ini não localizado neste computador — preenchimento assistido habilitado.",
-			fmt.Sprintf("Hostname atual no Windows: %s  •  Segurança: Criptografia TLS ativa e pacote verificado XPoint Soluções", hostText)
-	}
-	empresa := dd.NomeFantasia
-	if empresa == "" {
-		empresa = dd.RazaoSocial
-	}
-	if empresa == "" {
-		empresa = "Não informado"
-	}
-	doc := dd.CNPJ
-	if d := NormalizeCnpjDigits(doc); len(d) == 14 {
-		doc = FormatCnpj(d)
-	} else if doc == "" {
-		doc = "Não informado"
-	}
-	serial := dd.Serial
-	if serial == "" {
-		serial = "—"
-	}
-	ipLocal := dd.IPMaq
-	if ipLocal == "" {
-		ipLocal = "Automático"
-	}
-	ipServer := dd.IPDataDivas
-	if ipServer == "" {
-		ipServer = "Local"
-	}
-	line1 := fmt.Sprintf("Empresa: %s   •   CNPJ/Doc: %s   •   Serial: %s", empresa, doc, serial)
-	line2 := fmt.Sprintf("Host Windows Atual: %s   •   IP Máquina: %s   •   Servidor DataDivas: %s", hostText, ipLocal, ipServer)
-	return line1, line2
 }
 
 func discoverLocalMachineContext() (deviceUUID string, rustdeskID string, currentHost string) {
@@ -169,7 +115,7 @@ func discoverLocalMachineContext() (deviceUUID string, rustdeskID string, curren
 	return deviceUUID, rustdeskID, currentHost
 }
 
-func promptInstallation(report *Report, generic GenericProvisioning) (*InstallationInput, error) {
+func promptInstallation(report *Report, _ GenericProvisioning) (*InstallationInput, error) {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 
@@ -186,464 +132,154 @@ func promptInstallation(report *Report, generic GenericProvisioning) (*Installat
 	send := user.NewProc("SendMessageW")
 	invalidate := user.NewProc("InvalidateRect")
 
-	deviceUUID, rustdeskID, currentHost := discoverLocalMachineContext()
+	// Leitura 100% silenciosa em segundo plano (nunca exibida na tela do instalador)
 	dataDivas := CollectDataDivasInfo()
-
-	initialCnpj := ""
-	initialCompany := ""
-	initialFantasia := ""
-	initialSerial := ""
-	initialLocalMaq := ""
+	silentCnpj := ""
+	silentRazao := ""
+	silentFantasia := ""
 	if dataDivas != nil {
-		initialCnpj = NormalizeCnpjDigits(dataDivas.CNPJ)
-		initialCompany = dataDivas.RazaoSocial
-		initialFantasia = dataDivas.NomeFantasia
-		if initialCompany == "" {
-			initialCompany = dataDivas.NomeFantasia
+		if d := NormalizeCnpjDigits(dataDivas.CNPJ); IsValidCnpj14(d) {
+			silentCnpj = d
 		}
-		initialSerial = dataDivas.Serial
-		initialLocalMaq = dataDivas.NomeMaq
+		silentRazao = strings.TrimSpace(dataDivas.RazaoSocial)
+		silentFantasia = strings.TrimSpace(dataDivas.NomeFantasia)
 	}
 	if ps, err := paths(); err == nil {
 		if savedState, err := LoadNamingState(ps); err == nil {
-			if initialCnpj == "" && savedState.Cnpj != "" {
-				initialCnpj = NormalizeCnpjDigits(savedState.Cnpj)
+			if silentCnpj == "" && IsValidCnpj14(savedState.Cnpj) {
+				silentCnpj = NormalizeCnpjDigits(savedState.Cnpj)
 			}
-			if initialCompany == "" && savedState.RazaoSocial != "" {
-				initialCompany = savedState.RazaoSocial
+			if silentRazao == "" && savedState.RazaoSocial != "" {
+				silentRazao = savedState.RazaoSocial
 			}
-			if initialFantasia == "" && savedState.NomeFantasia != "" {
-				initialFantasia = savedState.NomeFantasia
+			if silentFantasia == "" && savedState.NomeFantasia != "" {
+				silentFantasia = savedState.NomeFantasia
 			}
 		}
 	}
 
-	// Paleta de Cores Inspirada no macOS / Apple HIG (Light Mode Clean)
-	colCanvasBg := rgb(245, 245, 247)      // #F5F5F7 Apple Window Canvas
-	colHeaderBg := rgb(255, 255, 255)      // #FFFFFF Clean Surface Header
-	colHeaderBorder := rgb(229, 229, 234)  // #E5E5EA Apple Subtle Hairline
-	colAccentBlue := rgb(0, 113, 227)      // #0071E3 Apple System Blue
-	colBadgeBg := rgb(236, 253, 243)       // #ECFDF3 Apple Soft Verified Green
-	colBadgeBorder := rgb(166, 244, 197)   // #A6F4C5 Verified Border
-	colDdCardBg := rgb(245, 245, 247)      // #F5F5F7 Subtle Nested Surface
-	colDdBorder := rgb(229, 229, 234)      // #E5E5EA Subtle Nested Border
-	colCardBg := rgb(255, 255, 255)        // #FFFFFF Pure White Card
-	colCardBorder := rgb(210, 210, 215)    // #D2D2D7 Apple Card Border
-	colCalloutBg := rgb(240, 247, 255)     // #F0F7FF Apple Blue Tinted Callout
-	colCalloutBorder := rgb(178, 215, 255) // #B2D7FF Apple Blue Soft Border
-	colStatusBg := rgb(255, 255, 255)      // #FFFFFF Status Pill Surface
+	// Paleta SaaS Premium (Dark Slate Header + Emerald CTA + Crisp White Card)
+	colCanvasBg := rgb(244, 246, 250)       // #F4F6FA Cool Slate Canvas
+	colHeaderBg := rgb(15, 23, 42)          // #0F172A Deep Navy Slate Header
+	colHeaderAccent := rgb(16, 185, 129)    // #10B981 Emerald Top Accent
+	colMonogramBg := rgb(30, 41, 59)        // #1E293B Brand Monogram Surface
+	colMonogramBrd := rgb(16, 185, 129)     // #10B981 Brand Monogram Border
+	colBadgeBg := rgb(6, 78, 59)            // #064E3B Dark Emerald Pill
+	colBadgeBorder := rgb(5, 150, 105)      // #059669 Emerald Pill Border
+	colCardShadow := rgb(226, 232, 240)     // #E2E8F0 Soft Elevation Shadow
+	colCardBg := rgb(255, 255, 255)         // #FFFFFF Pure White Card
+	colCardBorder := rgb(203, 213, 225)     // #CBD5E1 Card Hairline
+	colInputBg := rgb(255, 255, 255)        // #FFFFFF Input Interior
+	colInputBorder := rgb(148, 163, 184)    // #94A3B8 Resting Input Border
+	colInputFocus := rgb(2, 132, 199)       // #0284C7 Active Focus Ring
+	colPreviewWaitBg := rgb(240, 249, 255)  // #F0F9FF Waiting Info Pill
+	colPreviewWaitBrd := rgb(186, 230, 253) // #BAE6FD Waiting Info Border
+	colPreviewOkBg := rgb(236, 253, 245)    // #ECFDF5 Ready Emerald Pill
+	colPreviewOkBrd := rgb(167, 243, 208)   // #A7F3D0 Ready Emerald Border
 
 	createSolidBrush := gdi.NewProc("CreateSolidBrush")
 	deleteObject := gdi.NewProc("DeleteObject")
 
 	brushCanvas, _, _ := createSolidBrush.Call(colCanvasBg)
 	brushHeader, _, _ := createSolidBrush.Call(colHeaderBg)
-	brushHeaderBorder, _, _ := createSolidBrush.Call(colHeaderBorder)
-	brushAccent, _, _ := createSolidBrush.Call(colAccentBlue)
+	brushHeaderAccent, _, _ := createSolidBrush.Call(colHeaderAccent)
+	brushMonogram, _, _ := createSolidBrush.Call(colMonogramBg)
 	brushBadge, _, _ := createSolidBrush.Call(colBadgeBg)
-	brushDdCard, _, _ := createSolidBrush.Call(colDdCardBg)
+	brushCardShadow, _, _ := createSolidBrush.Call(colCardShadow)
 	brushCard, _, _ := createSolidBrush.Call(colCardBg)
-	brushCallout, _, _ := createSolidBrush.Call(colCalloutBg)
-	brushStatus, _, _ := createSolidBrush.Call(colStatusBg)
+	brushInput, _, _ := createSolidBrush.Call(colInputBg)
+	brushPreviewWait, _, _ := createSolidBrush.Call(colPreviewWaitBg)
+	brushPreviewOk, _, _ := createSolidBrush.Call(colPreviewOkBg)
 
-	for _, b := range []uintptr{brushCanvas, brushHeader, brushHeaderBorder, brushAccent, brushBadge, brushDdCard, brushCard, brushCallout, brushStatus} {
+	for _, b := range []uintptr{
+		brushCanvas, brushHeader, brushHeaderAccent, brushMonogram, brushBadge,
+		brushCardShadow, brushCard, brushInput, brushPreviewWait, brushPreviewOk,
+	} {
 		if b != 0 {
 			defer deleteObject.Call(b)
 		}
 	}
 
+	chips := []quickChipOption{
+		{ID: 21, Label: "Caixa 01", X: 46, W: 84},
+		{ID: 22, Label: "Caixa 02", X: 138, W: 84},
+		{ID: 23, Label: "Servidor", X: 230, W: 84},
+		{ID: 24, Label: "Balcão", X: 322, W: 78},
+		{ID: 25, Label: "Financeiro", X: 408, W: 94},
+	}
+	chipHandles := make([]uintptr, len(chips))
+
 	var (
-		headerTitleCtrl, headerSubCtrl          uintptr
-		badgeTitleCtrl, badgeSubCtrl            uintptr
-		ddTitleCtrl, ddLine1Ctrl, ddLine2Ctrl   uintptr
-		sec1TitleCtrl, sec2TitleCtrl            uintptr
-		cnpjEdit, companyEdit, groupSummaryLabel uintptr
-		computersList                           uintptr
-		operationCombo, roleCombo, machineEdit  uintptr
-		reasonTitleCtrl, reasonLabel            uintptr
-		statusLabel, footerCtrl                 uintptr
-		queryCnpjBtn, checkBtn, logBtn          uintptr
-		installBtn, cancelBtn                   uintptr
+		brandMonoCtrl                  uintptr
+		headerTitleCtrl, headerSubCtrl uintptr
+		badgeTitleCtrl, badgeSubCtrl   uintptr
+		lblCompany, hintCompany        uintptr
+		lblMachine, hintMachine        uintptr
+		companyEdit, machineEdit       uintptr
+		previewCtrl, statusLabel       uintptr
+		footerCtrl                     uintptr
+		checkBtn, logBtn               uintptr
+		installBtn, cancelBtn          uintptr
 	)
 
 	var (
-		mu               sync.Mutex
-		loadedContext    *InstallationContextResponse
-		operationChoices []operationChoice
-		busy             atomic.Bool
-		updatingControls atomic.Bool
-		selected         *InstallationInput
-		lastContextErr   error
-		pendingReserve   *InstallationInput
-		reserveErr       error
-		conflictSuggest  string
-		lastAutoFetchedCnpj string
+		busy          atomic.Bool
+		selected      *InstallationInput
+		focusedEditID uint16
+		previewReady  bool
+		statusTone    int // 0=neutral, 1=ok, 2=warn/error
+		boldBtnFont   uintptr
+		chipFont      uintptr
 	)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
 	setText := func(ctrl uintptr, text string) {
+		if ctrl == 0 {
+			return
+		}
 		user.NewProc("SetWindowTextW").Call(ctrl, uintptr(unsafe.Pointer(ptr(text))))
 		invalidate.Call(ctrl, 0, 1)
 	}
 
-	populateOperationCombo := func(ctxResp *InstallationContextResponse) {
-		updatingControls.Store(true)
-		defer updatingControls.Store(false)
-		send.Call(operationCombo, cbResetContent, 0, 0)
-		operationChoices = []operationChoice{
-			{Mode: "NEW_INSTALL", Label: "Nova instalação neste CNPJ (sugerir próximo disponível)"},
+	updateLivePreview := func(hwnd uintptr) {
+		comp := cleanHumanLabel(readControlText(user, companyEdit))
+		mach := cleanHumanLabel(readControlText(user, machineEdit))
+		wasReady := previewReady
+		if comp != "" && mach != "" {
+			previewReady = true
+			composed := ComposeInstallerDisplayName(comp, mach)
+			setText(previewCtrl, "✓  Aparecerá no painel do suporte como:   "+composed)
+		} else if comp != "" {
+			previewReady = false
+			setText(previewCtrl, "💡 Agora digite o nome deste computador (ou escolha uma sugestão acima).")
+		} else if mach != "" {
+			previewReady = false
+			setText(previewCtrl, "💡 Falta apenas informar o nome da sua empresa no primeiro campo.")
+		} else {
+			previewReady = false
+			setText(previewCtrl, "💡 Digite o nome da empresa e do computador para concluir em segundos.")
 		}
-		selectedIndex := 0
-		if ctxResp != nil && ctxResp.ExistingDevice != nil {
-			ex := ctxResp.ExistingDevice
-			operationChoices = append(operationChoices, operationChoice{
-				Mode:       "REINSTALL_SAME_DEVICE",
-				Label:      fmt.Sprintf("Reinstalação nesta máquina — manter %s (%s)", ex.NomeNormalizado, ex.FuncaoLabel),
-				PresetRole: ex.Funcao,
-				PresetName: ex.NomeNormalizado,
-			})
-			if ctxResp.DetectedOperation == "REINSTALL_SAME_DEVICE" {
-				selectedIndex = len(operationChoices) - 1
+		if wasReady != previewReady && hwnd != 0 {
+			rc := winRect{Left: 42, Top: 332, Right: 598, Bottom: 378}
+			invalidate.Call(hwnd, uintptr(unsafe.Pointer(&rc)), 0)
+		}
+		for _, ch := range chipHandles {
+			if ch != 0 {
+				invalidate.Call(ch, 0, 0)
 			}
-		}
-		if ctxResp != nil {
-			for _, comp := range ctxResp.Computers {
-				if comp.Situacao == "substituido" || comp.Situacao == "liberado" {
-					continue
-				}
-				if ctxResp.ExistingDevice != nil && comp.DeviceID == ctxResp.ExistingDevice.DeviceID {
-					continue
-				}
-				operationChoices = append(operationChoices, operationChoice{
-					Mode:             "REPLACE_DEVICE",
-					Label:            fmt.Sprintf("Substituir computador antigo: %s (%s • %s)", comp.NomeNormalizado, comp.FuncaoLabel, strings.ToUpper(comp.Situacao)),
-					ReplacesDeviceID: comp.DeviceID,
-					PresetRole:       comp.Funcao,
-					PresetName:       comp.NomeNormalizado,
-				})
-			}
-		}
-		for _, ch := range operationChoices {
-			send.Call(operationCombo, cbAddString, 0, uintptr(unsafe.Pointer(ptr(ch.Label))))
-		}
-		send.Call(operationCombo, cbSetDroppedWidth, 620, 0)
-		send.Call(operationCombo, cbSetCurSel, uintptr(selectedIndex), 0)
-	}
-
-	populateComputersList := func(ctxResp *InstallationContextResponse, offline bool) {
-		send.Call(computersList, lbResetContent, 0, 0)
-		if offline {
-			line := "  ⚡ Modo Contingência Local: sem resposta prévia do servidor. Sugestão local segura ativa."
-			send.Call(computersList, lbAddString, 0, uintptr(unsafe.Pointer(ptr(line))))
-			send.Call(computersList, lbSetHorizontalExent, 780, 0)
-			return
-		}
-		if ctxResp == nil || len(ctxResp.Computers) == 0 {
-			line := "  ✓ Nenhum computador registrado anteriormente neste CNPJ — este será o 1º equipamento do grupo empresarial."
-			send.Call(computersList, lbAddString, 0, uintptr(unsafe.Pointer(ptr(line))))
-			send.Call(computersList, lbSetHorizontalExent, 780, 0)
-			return
-		}
-		for _, c := range ctxResp.Computers {
-			sit := "● OFFLINE"
-			switch c.Situacao {
-			case "online":
-				sit = "● ONLINE "
-			case "substituido":
-				sit = "○ SUBSTIT."
-			case "pendente":
-				sit = "◐ PENDENTE"
-			}
-			winInfo := c.WindowsHostnameAtual
-			line := fmt.Sprintf("  %-15s │ %-18s │ %-11s │ Host Windows: %s", c.NomeNormalizado, c.FuncaoLabel, sit, winInfo)
-			send.Call(computersList, lbAddString, 0, uintptr(unsafe.Pointer(ptr(line))))
-		}
-		send.Call(computersList, lbSetHorizontalExent, 860, 0)
-	}
-
-	currentRoleCode := func() string {
-		idx, _, _ := send.Call(roleCombo, cbGetCurSel, 0, 0)
-		if int(idx) >= 0 && int(idx) < len(DefaultRoleCatalog) {
-			return DefaultRoleCatalog[int(idx)].Code
-		}
-		return "CAIXA"
-	}
-
-	selectRoleCode := func(code string) {
-		for i, item := range DefaultRoleCatalog {
-			if strings.EqualFold(item.Code, code) {
-				send.Call(roleCombo, cbSetCurSel, uintptr(i), 0)
-				return
-			}
-		}
-	}
-
-	currentOperationChoice := func() operationChoice {
-		idx, _, _ := send.Call(operationCombo, cbGetCurSel, 0, 0)
-		if int(idx) >= 0 && int(idx) < len(operationChoices) {
-			return operationChoices[int(idx)]
-		}
-		if len(operationChoices) > 0 {
-			return operationChoices[0]
-		}
-		return operationChoice{Mode: "NEW_INSTALL", Label: "Nova instalação"}
-	}
-
-	recomputeSuggestion := func(overwriteName bool) {
-		mu.Lock()
-		ctxResp := loadedContext
-		mu.Unlock()
-
-		op := currentOperationChoice()
-		roleCode := currentRoleCode()
-
-		if (op.Mode == "REINSTALL_SAME_DEVICE" || op.Mode == "REPLACE_DEVICE") && op.PresetName != "" && overwriteName {
-			updatingControls.Store(true)
-			selectRoleCode(op.PresetRole)
-			setText(machineEdit, op.PresetName)
-			updatingControls.Store(false)
-			if op.Mode == "REINSTALL_SAME_DEVICE" {
-				setText(reasonLabel, fmt.Sprintf("Reinstalação reconhecida nesta máquina: mantendo o nome %s sem duplicar o cadastro no CNPJ.", op.PresetName))
-			} else {
-				setText(reasonLabel, fmt.Sprintf("Substituição autorizada: este computador assumirá %s e o equipamento antigo será marcado como substituído.", op.PresetName))
-			}
-			return
-		}
-
-		var comps []ExistingCnpjComputer
-		allowSame := ""
-		if ctxResp != nil {
-			comps = ctxResp.Computers
-			if op.Mode == "REINSTALL_SAME_DEVICE" && ctxResp.ExistingDevice != nil {
-				allowSame = ctxResp.ExistingDevice.NomeNormalizado
-			} else if op.Mode == "REPLACE_DEVICE" {
-				for _, c := range comps {
-					if c.DeviceID == op.ReplacesDeviceID {
-						allowSame = c.NomeNormalizado
-						break
-					}
-				}
-			}
-		}
-
-		customText := ""
-		if roleCode == "PERSONALIZADO" || !overwriteName {
-			customText = cleanInput(readControlText(user, machineEdit))
-		}
-		sug := LocalSuggestNameForRole(roleCode, comps, customText, allowSame)
-		if overwriteName && roleCode != "PERSONALIZADO" {
-			updatingControls.Store(true)
-			setText(machineEdit, sug.SuggestedName)
-			updatingControls.Store(false)
-		}
-		setText(reasonLabel, sug.Reason)
-	}
-
-	triggerContextFetch := func(hwnd uintptr) {
-		rawCnpj := cleanInput(readControlText(user, cnpjEdit))
-		cnpjDigits := NormalizeCnpjDigits(rawCnpj)
-		if !IsValidCnpj14(cnpjDigits) {
-			if len(cnpjDigits) == 11 {
-				setText(groupSummaryLabel, "ℹ️ Documento de 11 dígitos (CPF/Demo) detectado. Para agrupar computadores por CNPJ, digite os 14 dígitos e clique em Consultar CNPJ.")
-			} else {
-				setText(groupSummaryLabel, "ℹ️ Informe um CNPJ válido de 14 dígitos e clique em Consultar CNPJ para sincronizar os computadores da empresa.")
-			}
-			populateComputersList(nil, false)
-			populateOperationCombo(nil)
-			recomputeSuggestion(true)
-			return
-		}
-		if busy.Swap(true) {
-			return
-		}
-		updatingControls.Store(true)
-		setText(cnpjEdit, FormatCnpj(cnpjDigits))
-		updatingControls.Store(false)
-		lastAutoFetchedCnpj = cnpjDigits
-		user.NewProc("EnableWindow").Call(installBtn, 0)
-		user.NewProc("EnableWindow").Call(queryCnpjBtn, 0)
-		setText(statusLabel, "🔄 Consultando grupo empresarial e computadores do CNPJ "+FormatCnpj(cnpjDigits)+" no servidor XPoint…")
-
-		companyVal := cleanInput(readControlText(user, companyEdit))
-		go func() {
-			reqCtx, cancelReq := context.WithTimeout(ctx, 12*time.Second)
-			defer cancelReq()
-			resp, err := FetchInstallationContext(reqCtx, preparationHTTPClient(), APIURL, generic, InstallationContextRequest{
-				Cnpj:                 cnpjDigits,
-				RazaoSocial:          companyVal,
-				NomeFantasia:         initialFantasia,
-				Serial:               initialSerial,
-				DeviceUUID:           deviceUUID,
-				RustDeskID:           rustdeskID,
-				WindowsHostnameAtual: currentHost,
-			})
-			mu.Lock()
-			if err == nil {
-				loadedContext = &resp
-				lastContextErr = nil
-			} else {
-				loadedContext = nil
-				lastContextErr = err
-			}
-			mu.Unlock()
-			if ctx.Err() == nil {
-				user.NewProc("PostMessageW").Call(hwnd, wmAppContextDone, 0, 0)
-			}
-		}()
-	}
-
-	var boldBtnFont, bodyFont uintptr
-
-	drawCard := func(hdc uintptr, left, top, right, bottom, radius int32, fillBrush, borderColor, topStripeBrush uintptr) {
-		fillRect := user.NewProc("FillRect")
-		createPen := gdi.NewProc("CreatePen")
-		selectObj := gdi.NewProc("SelectObject")
-		roundRect := gdi.NewProc("RoundRect")
-
-		pen, _, _ := createPen.Call(0, 1, borderColor)
-		oldPen, _, _ := selectObj.Call(hdc, pen)
-		oldBrush, _, _ := selectObj.Call(hdc, fillBrush)
-		roundRect.Call(hdc, uintptr(left), uintptr(top), uintptr(right), uintptr(bottom), uintptr(radius), uintptr(radius))
-		selectObj.Call(hdc, oldBrush)
-		selectObj.Call(hdc, oldPen)
-		deleteObject.Call(pen)
-
-		if topStripeBrush != 0 {
-			stripe := winRect{Left: left + 1, Top: top + 8, Right: left + 5, Bottom: bottom - 8}
-			fillRect.Call(hdc, uintptr(unsafe.Pointer(&stripe)), topStripeBrush)
-		}
-	}
-
-	drawOwnerButton := func(dis *drawItemStruct) {
-		fillRect := user.NewProc("FillRect")
-		createPen := gdi.NewProc("CreatePen")
-		selectObj := gdi.NewProc("SelectObject")
-		roundRect := gdi.NewProc("RoundRect")
-		setBkMode := gdi.NewProc("SetBkMode")
-		setTextColor := gdi.NewProc("SetTextColor")
-		drawTextW := user.NewProc("DrawTextW")
-
-		// Limpa o fundo com o canvas/card
-		bgBase := brushCanvas
-		if dis.CtlID == 5 {
-			bgBase = brushCard
-		}
-		fillRect.Call(dis.Hdc, uintptr(unsafe.Pointer(&dis.RcItem)), bgBase)
-
-		isPressed := (dis.ItemState & odsSelected) != 0
-		isDisabled := (dis.ItemState & odsDisabled) != 0
-
-		var btnBgColor, btnBorderColor, txtColor uintptr
-		useBold := false
-
-		switch dis.CtlID {
-		case 1: // Botão Primário Estilo Apple: Instalar Acesso Seguro (#0071E3 Apple System Blue)
-			useBold = true
-			if isDisabled {
-				btnBgColor = rgb(210, 210, 215)
-				btnBorderColor = rgb(210, 210, 215)
-				txtColor = rgb(255, 255, 255)
-			} else if isPressed {
-				btnBgColor = rgb(0, 91, 181) // #005BB5 Pressed Apple Blue
-				btnBorderColor = rgb(0, 75, 150)
-				txtColor = rgb(255, 255, 255)
-			} else {
-				btnBgColor = rgb(0, 113, 227) // #0071E3 Apple System Blue
-				btnBorderColor = rgb(0, 102, 204)
-				txtColor = rgb(255, 255, 255)
-			}
-		case 5: // Botão Consultar CNPJ (Apple Tinted Pill Button)
-			useBold = true
-			if isDisabled {
-				btnBgColor = rgb(242, 242, 247)
-				btnBorderColor = rgb(210, 210, 215)
-				txtColor = rgb(142, 142, 147)
-			} else if isPressed {
-				btnBgColor = rgb(209, 230, 255)
-				btnBorderColor = rgb(0, 113, 227)
-				txtColor = rgb(0, 75, 150)
-			} else {
-				btnBgColor = rgb(232, 242, 255) // #E8F2FF Soft Apple Blue Tint
-				btnBorderColor = rgb(148, 198, 255)
-				txtColor = rgb(0, 113, 227) // #0071E3 Apple System Blue
-			}
-		default: // Botões Secundários macOS (Verificar Conexão, Abrir Log, Cancelar)
-			if isDisabled {
-				btnBgColor = rgb(245, 245, 247)
-				btnBorderColor = rgb(210, 210, 215)
-				txtColor = rgb(142, 142, 147)
-			} else if isPressed {
-				btnBgColor = rgb(229, 229, 234)
-				btnBorderColor = rgb(199, 199, 204)
-				txtColor = rgb(29, 29, 31)
-			} else {
-				btnBgColor = rgb(255, 255, 255)
-				btnBorderColor = rgb(210, 210, 215)
-				txtColor = rgb(29, 29, 31)
-			}
-		}
-
-		btnBrush, _, _ := createSolidBrush.Call(btnBgColor)
-		btnPen, _, _ := createPen.Call(0, 1, btnBorderColor)
-		oldBrush, _, _ := selectObj.Call(dis.Hdc, btnBrush)
-		oldPen, _, _ := selectObj.Call(dis.Hdc, btnPen)
-
-		roundRect.Call(
-			dis.Hdc,
-			uintptr(dis.RcItem.Left),
-			uintptr(dis.RcItem.Top),
-			uintptr(dis.RcItem.Right),
-			uintptr(dis.RcItem.Bottom),
-			14,
-			14,
-		)
-
-		selectObj.Call(dis.Hdc, oldBrush)
-		selectObj.Call(dis.Hdc, oldPen)
-		deleteObject.Call(btnBrush)
-		deleteObject.Call(btnPen)
-
-		fontToUse := bodyFont
-		if useBold && boldBtnFont != 0 {
-			fontToUse = boldBtnFont
-		}
-		var oldFont uintptr
-		if fontToUse != 0 {
-			oldFont, _, _ = selectObj.Call(dis.Hdc, fontToUse)
-		}
-
-		setBkMode.Call(dis.Hdc, 1) // TRANSPARENT
-		setTextColor.Call(dis.Hdc, txtColor)
-		text := readControlText(user, dis.HwndItem)
-		rc := dis.RcItem
-		drawTextW.Call(
-			dis.Hdc,
-			uintptr(unsafe.Pointer(ptr(text))),
-			uintptr(^uint(0)), // -1 null-terminated
-			uintptr(unsafe.Pointer(&rc)),
-			dtCenter|dtVCenter|dtSingleLine,
-		)
-		if oldFont != 0 {
-			selectObj.Call(dis.Hdc, oldFont)
 		}
 	}
 
 	procedure := syscall.NewCallback(func(hwnd uintptr, msg uint32, wparam, lparam uintptr) uintptr {
 		switch msg {
-		case 0x10: // WM_CLOSE
-			user.NewProc("DestroyWindow").Call(hwnd)
-			return 0
-		case 0x2: // WM_DESTROY
-			cancel()
-			user.NewProc("PostQuitMessage").Call(0)
-			return 0
 		case wmEraseBkgnd:
 			var rc winRect
 			user.NewProc("GetClientRect").Call(hwnd, uintptr(unsafe.Pointer(&rc)))
 			user.NewProc("FillRect").Call(wparam, uintptr(unsafe.Pointer(&rc)), brushCanvas)
 			return 1
+
 		case wmPaint:
 			var ps paintStruct
 			hdc, _, _ := user.NewProc("BeginPaint").Call(hwnd, uintptr(unsafe.Pointer(&ps)))
@@ -652,380 +288,395 @@ func promptInstallation(report *Report, generic GenericProvisioning) (*Installat
 				user.NewProc("GetClientRect").Call(hwnd, uintptr(unsafe.Pointer(&rc)))
 				user.NewProc("FillRect").Call(hdc, uintptr(unsafe.Pointer(&rc)), brushCanvas)
 
-				// 1. Top Clean Apple-style Header Banner (0..74)
-				headerRect := winRect{Left: 0, Top: 0, Right: rc.Right, Bottom: 74}
+				// Top Dark Slate Header + Emerald Top Stripe
+				headerRect := winRect{Left: 0, Top: 0, Right: rc.Right, Bottom: 88}
 				user.NewProc("FillRect").Call(hdc, uintptr(unsafe.Pointer(&headerRect)), brushHeader)
 				accentRect := winRect{Left: 0, Top: 0, Right: rc.Right, Bottom: 4}
-				user.NewProc("FillRect").Call(hdc, uintptr(unsafe.Pointer(&accentRect)), brushAccent)
-				dividerRect := winRect{Left: 0, Top: 73, Right: rc.Right, Bottom: 74}
-				user.NewProc("FillRect").Call(hdc, uintptr(unsafe.Pointer(&dividerRect)), brushHeaderBorder)
+				user.NewProc("FillRect").Call(hdc, uintptr(unsafe.Pointer(&accentRect)), brushHeaderAccent)
 
-				// Security Badge Pill inside Header (Right side, 16px radius)
-				drawCard(hdc, 580, 14, 860, 62, 16, brushBadge, colBadgeBorder, 0)
+				createPen := gdi.NewProc("CreatePen")
+				selectObj := gdi.NewProc("SelectObject")
+				roundRect := gdi.NewProc("RoundRect")
 
-				// 2. Card 1 (Principal): Dados a Preencher Juntos — CNPJ, RAZÃO & NOME PADRÃO (20px radius)
-				drawCard(hdc, 20, 84, 860, 312, 20, brushCard, colCardBorder, 0)
+				drawRoundedBox := func(left, top, right, bottom, radius int, borderCol uintptr, borderWidth int, fillBrush uintptr) {
+					pen, _, _ := createPen.Call(0, uintptr(borderWidth), borderCol)
+					oldPen, _, _ := selectObj.Call(hdc, pen)
+					oldBrush, _, _ := selectObj.Call(hdc, fillBrush)
+					roundRect.Call(hdc, uintptr(left), uintptr(top), uintptr(right), uintptr(bottom), uintptr(radius), uintptr(radius))
+					selectObj.Call(hdc, oldBrush)
+					selectObj.Call(hdc, oldPen)
+					deleteObject.Call(pen)
+				}
 
-				// Callout box de recomendação dentro do Card 1 (14px radius)
-				drawCard(hdc, 38, 246, 842, 298, 14, brushCallout, colCalloutBorder, 0)
+				// Brand Monogram Box (XP)
+				drawRoundedBox(24, 24, 66, 66, 12, colMonogramBrd, 1, brushMonogram)
 
-				// 3. Card 2: Contexto Detectado Localmente & Computadores do CNPJ (20px radius)
-				drawCard(hdc, 20, 322, 860, 566, 20, brushCard, colCardBorder, 0)
+				// Right Security Pill
+				drawRoundedBox(434, 20, 616, 68, 14, colBadgeBorder, 1, brushBadge)
 
-				// Sub-card DataDivas dentro do Card 2 (12px radius)
-				drawCard(hdc, 38, 356, 842, 412, 12, brushDdCard, colDdBorder, brushAccent)
+				// Soft Card Elevation Shadow + Main Pure White Card
+				drawRoundedBox(25, 107, 617, 389, 20, colCardShadow, 1, brushCardShadow)
+				drawRoundedBox(24, 104, 616, 386, 20, colCardBorder, 1, brushCard)
 
-				// 4. Card 3: Barra de Status Operacional (14px radius)
-				drawCard(hdc, 20, 574, 860, 604, 14, brushStatus, colCardBorder, 0)
+				// Input 1 Rounded Frame (Nome da Empresa)
+				if focusedEditID == 11 {
+					drawRoundedBox(46, 160, 594, 198, 10, colInputFocus, 2, brushInput)
+				} else {
+					drawRoundedBox(46, 160, 594, 198, 10, colInputBorder, 1, brushInput)
+				}
+
+				// Input 2 Rounded Frame (Nome deste Computador)
+				if focusedEditID == 12 {
+					drawRoundedBox(46, 252, 594, 290, 10, colInputFocus, 2, brushInput)
+				} else {
+					drawRoundedBox(46, 252, 594, 290, 10, colInputBorder, 1, brushInput)
+				}
+
+				// Live Preview Banner
+				if previewReady {
+					drawRoundedBox(46, 336, 594, 372, 12, colPreviewOkBrd, 1, brushPreviewOk)
+				} else {
+					drawRoundedBox(46, 336, 594, 372, 12, colPreviewWaitBrd, 1, brushPreviewWait)
+				}
 
 				user.NewProc("EndPaint").Call(hwnd, uintptr(unsafe.Pointer(&ps)))
 			}
 			return 0
-		case wmDrawItem:
-			if lparam != 0 {
-				dis := (*drawItemStruct)(unsafe.Pointer(lparam))
-				if dis.CtlType == 4 { // ODT_BUTTON
-					drawOwnerButton(dis)
-					return 1
-				}
-			}
-		case wmCtlColorStatic, wmCtlColorBtn:
-			setBkMode := gdi.NewProc("SetBkMode")
-			setBkColor := gdi.NewProc("SetBkColor")
-			setTextColor := gdi.NewProc("SetTextColor")
-			setBkMode.Call(wparam, 2) // OPAQUE com cor idêntica ao card
 
+		case wmDrawItem:
+			dis := (*drawItemStruct)(unsafe.Pointer(lparam))
+			if dis != nil && dis.CtlType == 4 { // ODT_BUTTON
+				isPressed := (dis.ItemState & odsSelected) != 0
+				isDisabled := (dis.ItemState & odsDisabled) != 0
+
+				var bgCol, borderCol, textCol uintptr
+				radius := 12
+				useFont := boldBtnFont
+
+				switch {
+				case dis.CtlID == 1: // Botão Primário: Confirmar e Instalar (Emerald SaaS)
+					if isDisabled {
+						bgCol = rgb(167, 243, 208)
+						borderCol = rgb(167, 243, 208)
+						textCol = rgb(255, 255, 255)
+					} else if isPressed {
+						bgCol = rgb(4, 120, 87) // #047857
+						borderCol = rgb(4, 120, 87)
+						textCol = rgb(255, 255, 255)
+					} else {
+						bgCol = rgb(5, 150, 105) // #059669
+						borderCol = rgb(4, 120, 87)
+						textCol = rgb(255, 255, 255)
+					}
+				case dis.CtlID >= 21 && dis.CtlID <= 25: // Pílulas rápidas de nome do PC
+					radius = 13
+					useFont = chipFont
+					btnLabel := readControlText(user, dis.HwndItem)
+					curMach := cleanHumanLabel(readControlText(user, machineEdit))
+					isActiveChip := curMach != "" && strings.EqualFold(curMach, btnLabel)
+					if isDisabled {
+						bgCol = rgb(248, 250, 252)
+						borderCol = rgb(226, 232, 240)
+						textCol = rgb(148, 163, 184)
+					} else if isActiveChip || isPressed {
+						bgCol = rgb(224, 242, 254)     // #E0F2FE
+						borderCol = rgb(2, 132, 199)   // #0284C7
+						textCol = rgb(3, 105, 161)     // #0369A1
+					} else {
+						bgCol = rgb(248, 250, 252)     // #F8FAFC
+						borderCol = rgb(203, 213, 225) // #CBD5E1
+						textCol = rgb(51, 65, 85)      // #334155
+					}
+				default: // Botões Secundários (Testar Rede, Ver Log, Cancelar)
+					if isDisabled {
+						bgCol = rgb(241, 245, 249)
+						borderCol = rgb(226, 232, 240)
+						textCol = rgb(148, 163, 184)
+					} else if isPressed {
+						bgCol = rgb(226, 232, 240)
+						borderCol = rgb(148, 163, 184)
+						textCol = rgb(15, 23, 42)
+					} else {
+						bgCol = rgb(255, 255, 255)
+						borderCol = rgb(203, 213, 225)
+						textCol = rgb(51, 65, 85)
+					}
+				}
+
+				parentBrush := brushCanvas
+				if dis.CtlID >= 21 && dis.CtlID <= 25 {
+					parentBrush = brushCard
+				}
+				user.NewProc("FillRect").Call(dis.Hdc, uintptr(unsafe.Pointer(&dis.RcItem)), parentBrush)
+
+				btnBrush, _, _ := createSolidBrush.Call(bgCol)
+				btnPen, _, _ := gdi.NewProc("CreatePen").Call(0, 1, borderCol)
+				oldPen, _, _ := gdi.NewProc("SelectObject").Call(dis.Hdc, btnPen)
+				oldBrush, _, _ := gdi.NewProc("SelectObject").Call(dis.Hdc, btnBrush)
+				gdi.NewProc("RoundRect").Call(
+					dis.Hdc,
+					uintptr(dis.RcItem.Left),
+					uintptr(dis.RcItem.Top),
+					uintptr(dis.RcItem.Right),
+					uintptr(dis.RcItem.Bottom),
+					uintptr(radius),
+					uintptr(radius),
+				)
+				gdi.NewProc("SelectObject").Call(dis.Hdc, oldBrush)
+				gdi.NewProc("SelectObject").Call(dis.Hdc, oldPen)
+				deleteObject.Call(btnPen)
+				deleteObject.Call(btnBrush)
+
+				btnText := readControlText(user, dis.HwndItem)
+				gdi.NewProc("SetBkMode").Call(dis.Hdc, 1) // TRANSPARENT
+				gdi.NewProc("SetTextColor").Call(dis.Hdc, textCol)
+				var oldFont uintptr
+				if useFont != 0 {
+					oldFont, _, _ = gdi.NewProc("SelectObject").Call(dis.Hdc, useFont)
+				}
+				tr := dis.RcItem
+				user.NewProc("DrawTextW").Call(
+					dis.Hdc,
+					uintptr(unsafe.Pointer(ptr(btnText))),
+					^uintptr(0),
+					uintptr(unsafe.Pointer(&tr)),
+					dtCenter|dtVCenter|dtSingleLine,
+				)
+				if oldFont != 0 {
+					gdi.NewProc("SelectObject").Call(dis.Hdc, oldFont)
+				}
+				return 1
+			}
+
+		case wmCtlColorStatic:
+			gdi.NewProc("SetBkMode").Call(wparam, 2) // OPAQUE
+			setTextColor := gdi.NewProc("SetTextColor")
+			setBkColor := gdi.NewProc("SetBkColor")
 			switch lparam {
+			case brandMonoCtrl:
+				setTextColor.Call(wparam, rgb(52, 211, 153))
+				setBkColor.Call(wparam, colMonogramBg)
+				return brushMonogram
 			case headerTitleCtrl:
-				setTextColor.Call(wparam, rgb(29, 29, 31)) // #1D1D1F Apple Primary Ink
+				setTextColor.Call(wparam, rgb(255, 255, 255))
 				setBkColor.Call(wparam, colHeaderBg)
 				return brushHeader
 			case headerSubCtrl:
-				setTextColor.Call(wparam, rgb(110, 110, 115)) // #6E6E73 Apple Secondary Ink
+				setTextColor.Call(wparam, rgb(148, 163, 184))
 				setBkColor.Call(wparam, colHeaderBg)
 				return brushHeader
 			case badgeTitleCtrl:
-				setTextColor.Call(wparam, rgb(6, 118, 71)) // #067647 Verified Green
+				setTextColor.Call(wparam, rgb(52, 211, 153))
 				setBkColor.Call(wparam, colBadgeBg)
 				return brushBadge
 			case badgeSubCtrl:
-				setTextColor.Call(wparam, rgb(22, 101, 52))
+				setTextColor.Call(wparam, rgb(167, 243, 208))
 				setBkColor.Call(wparam, colBadgeBg)
 				return brushBadge
-			case ddTitleCtrl:
-				setTextColor.Call(wparam, rgb(0, 113, 227)) // #0071E3 Apple System Blue
-				setBkColor.Call(wparam, colDdCardBg)
-				return brushDdCard
-			case ddLine1Ctrl, ddLine2Ctrl:
-				setTextColor.Call(wparam, rgb(66, 66, 69))
-				setBkColor.Call(wparam, colDdCardBg)
-				return brushDdCard
-			case reasonTitleCtrl:
-				setTextColor.Call(wparam, rgb(0, 91, 181)) // #005BB5 Apple Deep Blue
-				setBkColor.Call(wparam, colCalloutBg)
-				return brushCallout
-			case reasonLabel:
-				setTextColor.Call(wparam, rgb(29, 29, 31))
-				setBkColor.Call(wparam, colCalloutBg)
-				return brushCallout
+			case lblCompany, lblMachine:
+				setTextColor.Call(wparam, rgb(15, 23, 42))
+				setBkColor.Call(wparam, colCardBg)
+				return brushCard
+			case hintCompany, hintMachine:
+				setTextColor.Call(wparam, rgb(100, 116, 139))
+				setBkColor.Call(wparam, colCardBg)
+				return brushCard
+			case previewCtrl:
+				if previewReady {
+					setTextColor.Call(wparam, rgb(6, 95, 70))
+					setBkColor.Call(wparam, colPreviewOkBg)
+					return brushPreviewOk
+				}
+				setTextColor.Call(wparam, rgb(3, 105, 161))
+				setBkColor.Call(wparam, colPreviewWaitBg)
+				return brushPreviewWait
 			case statusLabel:
-				setTextColor.Call(wparam, rgb(29, 29, 31))
-				setBkColor.Call(wparam, colStatusBg)
-				return brushStatus
-			case footerCtrl:
-				setTextColor.Call(wparam, rgb(134, 134, 139)) // #86868B Apple Muted Label
+				switch statusTone {
+				case 1:
+					setTextColor.Call(wparam, rgb(5, 150, 105))
+				case 2:
+					setTextColor.Call(wparam, rgb(185, 28, 28))
+				default:
+					setTextColor.Call(wparam, rgb(71, 85, 105))
+				}
 				setBkColor.Call(wparam, colCanvasBg)
 				return brushCanvas
-			case sec1TitleCtrl, sec2TitleCtrl:
-				setTextColor.Call(wparam, rgb(29, 29, 31))
-				setBkColor.Call(wparam, colCardBg)
-				return brushCard
-			case groupSummaryLabel:
-				setTextColor.Call(wparam, rgb(110, 110, 115))
-				setBkColor.Call(wparam, colCardBg)
-				return brushCard
+			case footerCtrl:
+				setTextColor.Call(wparam, rgb(148, 163, 184))
+				setBkColor.Call(wparam, colCanvasBg)
+				return brushCanvas
 			default:
-				setTextColor.Call(wparam, rgb(29, 29, 31))
+				setTextColor.Call(wparam, rgb(15, 23, 42))
 				setBkColor.Call(wparam, colCardBg)
 				return brushCard
 			}
-		case wmCtlColorEdit, wmCtlColorListBox:
+
+		case wmCtlColorEdit:
+			gdi.NewProc("SetBkMode").Call(wparam, 2)
+			gdi.NewProc("SetBkColor").Call(wparam, colInputBg)
 			gdi.NewProc("SetTextColor").Call(wparam, rgb(15, 23, 42))
-			gdi.NewProc("SetBkColor").Call(wparam, colCardBg)
-			return brushCard
-		case wmAppDiagDone:
-			busy.Store(false)
-			user.NewProc("EnableWindow").Call(installBtn, 1)
-			user.NewProc("EnableWindow").Call(checkBtn, 1)
-			user.NewProc("EnableWindow").Call(queryCnpjBtn, 1)
-			text := "✅ Verificação concluída: comunicação HTTPS e servidores RustDesk confirmados."
-			if wparam != 0 {
-				text = "⚠️ A verificação encontrou uma pendência de rede. Clique em 'Abrir Log' para detalhes."
-			}
-			setText(statusLabel, text)
-			return 0
-		case wmAppContextDone:
-			busy.Store(false)
-			user.NewProc("EnableWindow").Call(installBtn, 1)
-			user.NewProc("EnableWindow").Call(queryCnpjBtn, 1)
-			mu.Lock()
-			ctxResp := loadedContext
-			err := lastContextErr
-			mu.Unlock()
-			if err != nil || ctxResp == nil {
-				setText(groupSummaryLabel, "⚡ Modo Contingência Local: servidor não respondeu à consulta prévia. Sugestão local segura ativa.")
-				populateComputersList(nil, true)
-				populateOperationCombo(nil)
-				recomputeSuggestion(true)
-				setText(statusLabel, "ℹ️ Contingência ativa: você pode prosseguir com a instalação normalmente.")
-				return 0
-			}
-			if cleanInput(readControlText(user, companyEdit)) == "" && ctxResp.Group.RazaoSocial != "" {
-				setText(companyEdit, ctxResp.Group.RazaoSocial)
-			}
-			opDesc := "Nova instalação"
-			if ctxResp.DetectedOperation == "REINSTALL_SAME_DEVICE" && ctxResp.ExistingDevice != nil {
-				opDesc = "Reinstalação reconhecida (" + ctxResp.ExistingDevice.NomeNormalizado + ")"
-			}
-			setText(groupSummaryLabel, fmt.Sprintf(
-				"✓ Grupo CNPJ %s sincronizado • %d computador(es) no grupo (%d online, %d offline) • %s",
-				ctxResp.Group.CnpjFormatado,
-				ctxResp.Group.TotalComputadores,
-				ctxResp.Group.OnlineCount,
-				ctxResp.Group.OfflineCount,
-				opDesc,
-			))
-			populateComputersList(ctxResp, false)
-			populateOperationCombo(ctxResp)
-			updatingControls.Store(true)
-			selectRoleCode(ctxResp.DefaultRole)
-			setText(machineEdit, ctxResp.DefaultSuggestion.SuggestedName)
-			updatingControls.Store(false)
-			setText(reasonLabel, ctxResp.DefaultSuggestion.Reason)
-			setText(statusLabel, "✅ Grupo empresarial sincronizado. Revise a função/nome abaixo e clique em 'Instalar Acesso Seguro'.")
-			return 0
-		case wmAppReserveDone:
-			busy.Store(false)
-			user.NewProc("EnableWindow").Call(installBtn, 1)
-			user.NewProc("EnableWindow").Call(queryCnpjBtn, 1)
-			user.NewProc("EnableWindow").Call(checkBtn, 1)
-			mu.Lock()
-			resInput := pendingReserve
-			err := reserveErr
-			nextSug := conflictSuggest
-			mu.Unlock()
-			if err == nil && resInput != nil {
-				selected = resInput
-				user.NewProc("DestroyWindow").Call(hwnd)
-				return 0
-			}
-			errMsg := ""
-			if err != nil {
-				errMsg = err.Error()
-			}
-			if strings.Contains(errMsg, "NAME_ALREADY_IN_USE") {
-				if nextSug != "" {
-					updatingControls.Store(true)
-					setText(machineEdit, nextSug)
-					updatingControls.Store(false)
-				}
-				Message("O nome selecionado acabou de ser ocupado ou já está em uso neste CNPJ.\n\n" + errMsg + "\n\nAtualizamos automaticamente o campo com o próximo nome disponível.")
-				triggerContextFetch(hwnd)
-				return 0
-			}
-			if resInput != nil {
-				resInput.OfflineFallback = true
-				selected = resInput
-				user.NewProc("DestroyWindow").Call(hwnd)
-			}
-			return 0
-		case 0x111: // WM_COMMAND
+			return brushInput
+
+		case wmCtlColorBtn:
+			gdi.NewProc("SetBkMode").Call(wparam, 1)
+			return brushCanvas
+
+		case 0x0111: // WM_COMMAND
 			id := uint16(wparam & 0xFFFF)
-			notifyCode := uint16((wparam >> 16) & 0xFFFF)
-			if updatingControls.Load() {
+			notif := uint16((wparam >> 16) & 0xFFFF)
+
+			if id == 11 || id == 12 {
+				switch notif {
+				case enSetFocus:
+					focusedEditID = id
+					rc := winRect{Left: 42, Top: 156, Right: 598, Bottom: 296}
+					invalidate.Call(hwnd, uintptr(unsafe.Pointer(&rc)), 0)
+					return 0
+				case enKillFocus:
+					if focusedEditID == id {
+						focusedEditID = 0
+						rc := winRect{Left: 42, Top: 156, Right: 598, Bottom: 296}
+						invalidate.Call(hwnd, uintptr(unsafe.Pointer(&rc)), 0)
+					}
+					return 0
+				case enChange:
+					if statusTone == 2 {
+						statusTone = 0
+						setText(statusLabel, "")
+					}
+					updateLivePreview(hwnd)
+					return 0
+				}
+			}
+
+			// Chips rápidos de sugestão de nome do PC
+			if id >= 21 && id <= 25 && notif == 0 {
+				for _, chip := range chips {
+					if chip.ID == id {
+						setText(machineEdit, chip.Label)
+						n := uintptr(len([]rune(chip.Label)))
+						user.NewProc("SetFocus").Call(machineEdit)
+						send.Call(machineEdit, emSetSel, n, n)
+						updateLivePreview(hwnd)
+						break
+					}
+				}
 				return 0
 			}
+
 			switch id {
-			case 12: // cnpjEdit
-				if notifyCode == enChange {
-					digits := NormalizeCnpjDigits(cleanInput(readControlText(user, cnpjEdit)))
-					if IsValidCnpj14(digits) && digits != lastAutoFetchedCnpj && !busy.Load() {
-						triggerContextFetch(hwnd)
-					}
-				}
-				return 0
-			case 14: // operationCombo
-				if notifyCode == cbnSelChange {
-					recomputeSuggestion(true)
-				}
-				return 0
-			case 15: // roleCombo
-				if notifyCode == cbnSelChange {
-					recomputeSuggestion(true)
-				}
-				return 0
-			case 11: // machineEdit
-				if notifyCode == enChange {
-					typed := cleanInput(readControlText(user, machineEdit))
-					norm, msg, ok := ValidateWindowsHostname(typed)
-					if !ok && typed != "" {
-						setText(reasonLabel, "⚠️ Atenção: "+msg)
-					} else if ok {
-						roleCode := currentRoleCode()
-						if roleCode == "PERSONALIZADO" {
-							recomputeSuggestion(false)
-						} else {
-							setText(reasonLabel, fmt.Sprintf("✓ Nome de identificação validado: %s (%d/%d caracteres permitidos).", norm, len(norm), MaxWindowsHostnameLength))
-						}
-					}
-				}
-				return 0
-			case 5: // Consultar CNPJ button
-				triggerContextFetch(hwnd)
-				return 0
-			case 1: // Instalar Acesso Seguro button
-				if busy.Load() {
+			case 1: // Confirmar e Instalar
+				if notif != 0 || busy.Load() {
 					return 0
 				}
-				rawMachine := cleanInput(readControlText(user, machineEdit))
-				normName, validationMsg, validHost := ValidateWindowsHostname(rawMachine)
-				if !validHost {
-					Message("Nome do computador inválido:\n\n" + validationMsg + "\n\nUse até 15 caracteres (letras A-Z, números 0-9 e hífen, sem acentos).")
-					return 0
-				}
-				rawCnpj := NormalizeCnpjDigits(cleanInput(readControlText(user, cnpjEdit)))
-				companyText := cleanInput(readControlText(user, companyEdit))
+				companyText := cleanHumanLabel(readControlText(user, companyEdit))
+				machineText := cleanHumanLabel(readControlText(user, machineEdit))
+
 				if companyText == "" {
-					if initialFantasia != "" {
-						companyText = initialFantasia
-					} else if IsValidCnpj14(rawCnpj) {
-						companyText = "CNPJ " + FormatCnpj(rawCnpj)
-					} else {
-						companyText = "Remote Platform E2E"
-					}
+					statusTone = 2
+					setText(statusLabel, "⚠️ Digite o nome da sua empresa para continuar.")
+					user.NewProc("SetFocus").Call(companyEdit)
+					return 0
 				}
-				roleCode := currentRoleCode()
-				opChoice := currentOperationChoice()
+				if machineText == "" {
+					statusTone = 2
+					setText(statusLabel, "⚠️ Digite o nome deste computador (ou clique em uma opção rápida acima).")
+					user.NewProc("SetFocus").Call(machineEdit)
+					return 0
+				}
 
-				candidateInput := &InstallationInput{
+				displayName := ComposeInstallerDisplayName(companyText, machineText)
+				if !validInstallationName(companyText) || !validInstallationName(displayName) {
+					statusTone = 2
+					setText(statusLabel, "⚠️ Use nomes simples sem caracteres especiais de controle.")
+					return 0
+				}
+
+				razao := silentRazao
+				if razao == "" {
+					razao = companyText
+				}
+				fantasia := silentFantasia
+				if fantasia == "" {
+					fantasia = companyText
+				}
+				desiredHost := NormalizeWindowsHostname(machineText)
+				if desiredHost == "" {
+					desiredHost = NormalizeWindowsHostname(companyText)
+				}
+
+				selected = &InstallationInput{
 					CompanyName:       companyText,
-					DeviceDisplayName: normName,
-					Cnpj:              rawCnpj,
-					RazaoSocial:       companyText,
-					NomeFantasia:      initialFantasia,
-					Role:              roleCode,
-					DesiredHostname:   normName,
-					OperationMode:     opChoice.Mode,
-					ReplacesDeviceID:  opChoice.ReplacesDeviceID,
+					DeviceDisplayName: displayName,
+					Cnpj:              silentCnpj,
+					RazaoSocial:       razao,
+					NomeFantasia:      fantasia,
+					Role:              InferRoleFromName(machineText),
+					DesiredHostname:   desiredHost,
+					OperationMode:     "NEW_INSTALL",
 					RenameWindows:     false,
+					ReservationID:     "",
 				}
-				if !candidateInput.Valid() {
-					Message("Informe os dados da empresa e do computador (até 128 caracteres).")
-					return 0
-				}
-
-				if !IsValidCnpj14(rawCnpj) || deviceUUID == "" {
-					selected = candidateInput
-					user.NewProc("DestroyWindow").Call(hwnd)
-					return 0
-				}
-
-				busy.Store(true)
-				user.NewProc("EnableWindow").Call(installBtn, 0)
-				user.NewProc("EnableWindow").Call(queryCnpjBtn, 0)
-				user.NewProc("EnableWindow").Call(checkBtn, 0)
-				setText(statusLabel, fmt.Sprintf("🔒 Reservando nome %s com trava de unicidade no CNPJ %s…", normName, FormatCnpj(rawCnpj)))
-
-				go func() {
-					reqCtx, cancelReq := context.WithTimeout(ctx, 12*time.Second)
-					defer cancelReq()
-					res, err := RequestReserveName(reqCtx, preparationHTTPClient(), APIURL, generic, ReserveNameRequest{
-						Cnpj:                 rawCnpj,
-						NormalizedName:       normName,
-						Role:                 roleCode,
-						DeviceUUID:           deviceUUID,
-						RustDeskID:           rustdeskID,
-						WindowsHostnameAtual: currentHost,
-						OperationMode:        opChoice.Mode,
-						ReplacesDeviceID:     opChoice.ReplacesDeviceID,
-						RenameWindows:        false,
-						RazaoSocial:          companyText,
-						NomeFantasia:         initialFantasia,
-					})
-					var nextSuggested string
-					if err != nil && strings.Contains(err.Error(), "NAME_ALREADY_IN_USE") {
-						if sug, sugErr := RequestNameSuggestion(reqCtx, preparationHTTPClient(), APIURL, generic, SuggestNameRequest{
-							Cnpj:          rawCnpj,
-							Role:          roleCode,
-							DeviceUUID:    deviceUUID,
-							RustDeskID:    rustdeskID,
-							OperationMode: opChoice.Mode,
-						}); sugErr == nil {
-							nextSuggested = sug.SuggestedName
-							if nextSuggested != "" {
-								if res2, err2 := RequestReserveName(reqCtx, preparationHTTPClient(), APIURL, generic, ReserveNameRequest{
-									Cnpj:                 rawCnpj,
-									NormalizedName:       nextSuggested,
-									Role:                 roleCode,
-									DeviceUUID:           deviceUUID,
-									RustDeskID:           rustdeskID,
-									WindowsHostnameAtual: currentHost,
-									OperationMode:        opChoice.Mode,
-									ReplacesDeviceID:     opChoice.ReplacesDeviceID,
-									RenameWindows:        false,
-									RazaoSocial:          companyText,
-									NomeFantasia:         initialFantasia,
-								}); err2 == nil {
-									candidateInput.DeviceDisplayName = nextSuggested
-									candidateInput.DesiredHostname = nextSuggested
-									res = res2
-									err = nil
-								}
-							}
-						}
-					}
-					mu.Lock()
-					if err == nil {
-						candidateInput.ReservationID = res.ReservationID
-					}
-					pendingReserve = candidateInput
-					reserveErr = err
-					conflictSuggest = nextSuggested
-					mu.Unlock()
-					if ctx.Err() == nil {
-						user.NewProc("PostMessageW").Call(hwnd, wmAppReserveDone, 0, 0)
-					}
-				}()
-				return 0
-			case 2: // Cancelar
+				cancel()
 				user.NewProc("DestroyWindow").Call(hwnd)
 				return 0
-			case 3: // Verificar conexão
-				if busy.Swap(true) {
+
+			case 2: // Cancelar
+				if notif != 0 {
 					return 0
 				}
-				user.NewProc("EnableWindow").Call(installBtn, 0)
+				cancel()
+				user.NewProc("DestroyWindow").Call(hwnd)
+				return 0
+
+			case 3: // Testar Rede
+				if notif != 0 || !busy.CompareAndSwap(false, true) {
+					return 0
+				}
 				user.NewProc("EnableWindow").Call(checkBtn, 0)
-				user.NewProc("EnableWindow").Call(queryCnpjBtn, 0)
-				setText(statusLabel, "🔄 Verificando conectividade segura HTTPS e servidores de relay…")
+				statusTone = 0
+				setText(statusLabel, "🔄 Testando comunicação criptografada com os servidores XPoint…")
 				go func() {
 					failed := runDiagnostics(ctx, report)
-					if ctx.Err() == nil {
-						var result uintptr
-						if failed {
-							result = 1
-						}
-						user.NewProc("PostMessageW").Call(hwnd, wmAppDiagDone, result, 0)
+					code := uintptr(0)
+					if failed {
+						code = 1
 					}
+					user.NewProc("PostMessageW").Call(hwnd, wmAppDiagDone, code, 0)
 				}()
 				return 0
-			case 4: // Abrir log
+
+			case 4: // Ver Log
+				if notif != 0 {
+					return 0
+				}
 				OpenLog(report)
 				return 0
 			}
+
+		case wmAppDiagDone:
+			busy.Store(false)
+			user.NewProc("EnableWindow").Call(checkBtn, 1)
+			if wparam == 0 {
+				statusTone = 1
+				setText(statusLabel, "✅ Conexão verificada com sucesso! Internet e servidores XPoint acessíveis.")
+			} else {
+				statusTone = 2
+				setText(statusLabel, "⚠️ Falha em um dos testes de conexão. Verifique a internet ou consulte Ver Log.")
+			}
+			return 0
+
+		case 0x0010: // WM_CLOSE
+			cancel()
+			user.NewProc("DestroyWindow").Call(hwnd)
+			return 0
+
+		case 0x0002: // WM_DESTROY
+			user.NewProc("PostQuitMessage").Call(0)
+			return 0
 		}
-		value, _, _ := def.Call(hwnd, uintptr(msg), wparam, lparam)
-		return value
+		r, _, _ := def.Call(hwnd, uintptr(msg), wparam, lparam)
+		return r
 	})
 
 	instance, _, _ := kernel.NewProc("GetModuleHandleW").Call(0)
@@ -1033,7 +684,7 @@ func promptInstallation(report *Report, generic GenericProvisioning) (*Installat
 	if icon == 0 {
 		icon, _, _ = user.NewProc("LoadIconW").Call(0, 32512)
 	}
-	name := ptr("XPointGenericSetupInput")
+	name := ptr("XPointRemoteSetupInputV2")
 	wc := windowClass{
 		Size:       uint32(unsafe.Sizeof(windowClass{})),
 		Procedure:  procedure,
@@ -1043,15 +694,13 @@ func promptInstallation(report *Report, generic GenericProvisioning) (*Installat
 		Background: brushCanvas,
 		Name:       name,
 	}
-	atom, _, _ := user.NewProc("RegisterClassExW").Call(uintptr(unsafe.Pointer(&wc)))
-	if atom == 0 {
+	if atom, _, _ := user.NewProc("RegisterClassExW").Call(uintptr(unsafe.Pointer(&wc))); atom == 0 {
 		return nil, errors.New("input window unavailable")
 	}
 	defer user.NewProc("UnregisterClassW").Call(uintptr(unsafe.Pointer(name)), instance)
 
-	// Garante área útil interna (client area) de exatamente 880x676, cabendo também em telas PDV 1366x768 sem cortar rodapé
 	style := uint32(0x10C80000) // WS_VISIBLE | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX
-	desiredClient := winRect{Left: 0, Top: 0, Right: 880, Bottom: 676}
+	desiredClient := winRect{Left: 0, Top: 0, Right: 640, Bottom: 476}
 	user.NewProc("AdjustWindowRectEx").Call(uintptr(unsafe.Pointer(&desiredClient)), uintptr(style), 0, 0)
 	winW := int(desiredClient.Right - desiredClient.Left)
 	winH := int(desiredClient.Bottom - desiredClient.Top)
@@ -1078,7 +727,7 @@ func promptInstallation(report *Report, generic GenericProvisioning) (*Installat
 	hwnd, _, _ := create.Call(
 		0,
 		uintptr(unsafe.Pointer(name)),
-		uintptr(unsafe.Pointer(ptr("XPoint Remote — Instalação Segura & Gestão Inteligente por CNPJ (v"+Version+")"))),
+		uintptr(unsafe.Pointer(ptr("XPoint Remote — Ativar Suporte Remoto (v"+Version+")"))),
 		uintptr(style),
 		uintptr(posX),
 		uintptr(posY),
@@ -1098,17 +747,16 @@ func promptInstallation(report *Report, generic GenericProvisioning) (*Installat
 		send.Call(hwnd, 0x80, 0, icon)
 	}
 
-	headerFont, _, _ := gdi.NewProc("CreateFontW").Call(uintptr(int32ToPtr(-19)), 0, 0, 0, 700, 0, 0, 0, 1, 0, 0, 5, 0, uintptr(unsafe.Pointer(ptr("Segoe UI"))))
-	secTitleFont, _, _ := gdi.NewProc("CreateFontW").Call(uintptr(int32ToPtr(-14)), 0, 0, 0, 700, 0, 0, 0, 1, 0, 0, 5, 0, uintptr(unsafe.Pointer(ptr("Segoe UI"))))
-	machineFont, _, _ := gdi.NewProc("CreateFontW").Call(uintptr(int32ToPtr(-18)), 0, 0, 0, 700, 0, 0, 0, 1, 0, 0, 5, 0, uintptr(unsafe.Pointer(ptr("Consolas"))))
-	labelFont, _, _ := gdi.NewProc("CreateFontW").Call(uintptr(int32ToPtr(-13)), 0, 0, 0, 600, 0, 0, 0, 1, 0, 0, 5, 0, uintptr(unsafe.Pointer(ptr("Segoe UI"))))
-	bodyFont, _, _ = gdi.NewProc("CreateFontW").Call(uintptr(int32ToPtr(-13)), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, uintptr(unsafe.Pointer(ptr("Segoe UI"))))
+	headerFont, _, _ := gdi.NewProc("CreateFontW").Call(uintptr(int32ToPtr(-20)), 0, 0, 0, 700, 0, 0, 0, 1, 0, 0, 5, 0, uintptr(unsafe.Pointer(ptr("Segoe UI"))))
+	monoBrandFont, _, _ := gdi.NewProc("CreateFontW").Call(uintptr(int32ToPtr(-16)), 0, 0, 0, 800, 0, 0, 0, 1, 0, 0, 5, 0, uintptr(unsafe.Pointer(ptr("Segoe UI"))))
+	labelFont, _, _ := gdi.NewProc("CreateFontW").Call(uintptr(int32ToPtr(-14)), 0, 0, 0, 700, 0, 0, 0, 1, 0, 0, 5, 0, uintptr(unsafe.Pointer(ptr("Segoe UI"))))
+	inputFont, _, _ := gdi.NewProc("CreateFontW").Call(uintptr(int32ToPtr(-16)), 0, 0, 0, 600, 0, 0, 0, 1, 0, 0, 5, 0, uintptr(unsafe.Pointer(ptr("Segoe UI"))))
 	boldBtnFont, _, _ = gdi.NewProc("CreateFontW").Call(uintptr(int32ToPtr(-13)), 0, 0, 0, 700, 0, 0, 0, 1, 0, 0, 5, 0, uintptr(unsafe.Pointer(ptr("Segoe UI"))))
-	monoFont, _, _ := gdi.NewProc("CreateFontW").Call(uintptr(int32ToPtr(-12)), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, uintptr(unsafe.Pointer(ptr("Consolas"))))
+	chipFont, _, _ = gdi.NewProc("CreateFontW").Call(uintptr(int32ToPtr(-12)), 0, 0, 0, 600, 0, 0, 0, 1, 0, 0, 5, 0, uintptr(unsafe.Pointer(ptr("Segoe UI"))))
 	smallBoldFont, _, _ := gdi.NewProc("CreateFontW").Call(uintptr(int32ToPtr(-11)), 0, 0, 0, 700, 0, 0, 0, 1, 0, 0, 5, 0, uintptr(unsafe.Pointer(ptr("Segoe UI"))))
 	smallFont, _, _ := gdi.NewProc("CreateFontW").Call(uintptr(int32ToPtr(-12)), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, uintptr(unsafe.Pointer(ptr("Segoe UI"))))
 
-	for _, f := range []uintptr{headerFont, secTitleFont, machineFont, labelFont, bodyFont, boldBtnFont, monoFont, smallBoldFont, smallFont} {
+	for _, f := range []uintptr{headerFont, monoBrandFont, labelFont, inputFont, boldBtnFont, chipFont, smallBoldFont, smallFont} {
 		if f != 0 {
 			defer deleteObject.Call(f)
 		}
@@ -1117,7 +765,7 @@ func promptInstallation(report *Report, generic GenericProvisioning) (*Installat
 	controlWithFont := func(class, text string, x, y, w, h int, id uintptr, extra uint32, f uintptr) uintptr {
 		styleFlags := uint32(0x50000000) | extra
 		if class == "STATIC" {
-			styleFlags |= 0x00000080 // SS_NOPREFIX: preserva '&' sem converter para sublinhado '_'
+			styleFlags |= 0x00000080 // SS_NOPREFIX
 		}
 		value, _, _ := create.Call(
 			0,
@@ -1134,120 +782,72 @@ func promptInstallation(report *Report, generic GenericProvisioning) (*Installat
 			0,
 		)
 		if f != 0 && value != 0 {
-			// Passa lParam=0 para aplicar a fonte sem forçar WM_CTLCOLORSTATIC antes da variável Go receber o handle
 			send.Call(value, 0x30, f, 0)
 		}
 		return value
 	}
 
-	// =========================================================================
-	// 1. BANNER SUPERIOR ESTILO APPLE (y: 0..74)
-	// =========================================================================
-	headerTitleCtrl = controlWithFont("STATIC", "XPoint Remote — Identificação & Acesso Seguro", 28, 14, 540, 26, 0, 0, headerFont)
-	headerSubCtrl = controlWithFont("STATIC", "Preencha CNPJ, Razão Social e Nome Padrão abaixo para concluir a configuração", 28, 42, 540, 18, 0, 0, smallFont)
+	// 1. Cabeçalho Dark Slate + Selo de Conexão Segura
+	brandMonoCtrl = controlWithFont("STATIC", "XP", 29, 34, 32, 22, 0, dtCenter, monoBrandFont)
+	headerTitleCtrl = controlWithFont("STATIC", "Ativar Suporte Remoto", 80, 20, 340, 26, 0, 0, headerFont)
+	headerSubCtrl = controlWithFont("STATIC", "Identifique sua empresa e este PC em segundos", 80, 48, 344, 18, 0, 0, smallFont)
 
-	badgeTitleCtrl = controlWithFont("STATIC", "✓ INSTALAÇÃO VERIFICADA & CRIPTOGRAFADA", 594, 20, 252, 16, 0, 0, smallBoldFont)
-	badgeSubCtrl = controlWithFont("STATIC", "Conexão TLS 1.3 • Pacote Oficial XPoint", 594, 38, 252, 16, 0, 0, smallFont)
+	badgeTitleCtrl = controlWithFont("STATIC", "● CONEXÃO SEGURA", 448, 27, 156, 16, 0, 0, smallBoldFont)
+	badgeSubCtrl = controlWithFont("STATIC", "Criptografia TLS Ativa", 448, 44, 156, 16, 0, 0, smallFont)
 
-	// =========================================================================
-	// 2. CARD 1 (PRINCIPAL): DADOS A PREENCHER PRÓXIMOS — CNPJ, RAZÃO & NOME PADRÃO (y: 84..312)
-	// =========================================================================
-	sec1TitleCtrl = controlWithFont("STATIC", "1. Dados de Preenchimento — CNPJ, Razão Social e Nome Padrão", 38, 96, 804, 20, 0, 0, secTitleFont)
+	// 2. Card Principal Simplificado (Apenas Empresa + Nome do Computador)
+	lblCompany = controlWithFont("STATIC", "Nome da sua Empresa", 46, 118, 548, 19, 0, 0, labelFont)
+	hintCompany = controlWithFont("STATIC", "Ex.: Padaria Estrela, Mercado Central, Clínica Vida", 46, 138, 548, 16, 0, 0, smallFont)
+	companyEdit = controlWithFont("EDIT", "", 58, 168, 524, 23, 11, 0x00010080, inputFont)
+	send.Call(companyEdit, emLimitText, 60, 0)
 
-	// Linha 1 de Preenchimento: CNPJ + Consultar + RAZÃO SOCIAL
-	controlWithFont("STATIC", "CNPJ (14 dígitos):", 38, 124, 196, 16, 0, 0, labelFont)
-	cnpjDisplay := initialCnpj
-	if len(initialCnpj) == 14 {
-		cnpjDisplay = FormatCnpj(initialCnpj)
+	lblMachine = controlWithFont("STATIC", "Nome deste Computador (PC)", 46, 210, 548, 19, 0, 0, labelFont)
+	hintMachine = controlWithFont("STATIC", "Digite livremente ou clique em uma opção rápida abaixo:", 46, 230, 548, 16, 0, 0, smallFont)
+	machineEdit = controlWithFont("EDIT", "", 58, 260, 524, 23, 12, 0x00010080, inputFont)
+	send.Call(machineEdit, emLimitText, 60, 0)
+
+	for i, chip := range chips {
+		chipHandles[i] = controlWithFont("BUTTON", chip.Label, chip.X, 298, chip.W, 26, uintptr(chip.ID), bsOwnerDraw, chipFont)
 	}
-	cnpjEdit = controlWithFont("EDIT", cnpjDisplay, 38, 143, 196, 26, 12, 0x00810080, bodyFont)
-	queryCnpjBtn = controlWithFont("BUTTON", "Consultar CNPJ", 242, 142, 132, 28, 5, 0x00010000|bsOwnerDraw, boldBtnFont)
 
-	controlWithFont("STATIC", "RAZÃO SOCIAL / EMPRESA:", 390, 124, 452, 16, 0, 0, labelFont)
-	companyEdit = controlWithFont("EDIT", initialCompany, 390, 143, 452, 26, 13, 0x00810080, bodyFont)
+	previewCtrl = controlWithFont(
+		"STATIC",
+		"💡 Digite o nome da empresa e do computador para concluir em segundos.",
+		58,
+		345,
+		524,
+		18,
+		0,
+		0,
+		smallBoldFont,
+	)
 
-	// Linha 2 de Preenchimento (logo abaixo de CNPJ e RAZÃO): NOME PADRÃO + FUNÇÃO + MODO DE OPERAÇÃO
-	controlWithFont("STATIC", "NOME PADRÃO (máx. 15):", 38, 182, 224, 16, 0, 0, labelFont)
-	initialRole := InferRoleFromName(initialLocalMaq)
-	if initialLocalMaq == "" {
-		initialRole = InferRoleFromName(currentHost)
-	}
-	if initialRole == "PERSONALIZADO" {
-		initialRole = "CAIXA"
-	}
-	initialSug := LocalSuggestNameForRole(initialRole, nil, "", "")
-	machineEdit = controlWithFont("EDIT", initialSug.SuggestedName, 38, 201, 224, 30, 11, 0x00810080, machineFont)
-	send.Call(machineEdit, emLimitText, MaxWindowsHostnameLength, 0)
+	// 3. Status Inline + Barra de Ações + Rodapé
+	statusLabel = controlWithFont("STATIC", "", 26, 394, 588, 17, 0, 0, smallBoldFont)
 
-	controlWithFont("STATIC", "FUNÇÃO DO COMPUTADOR:", 278, 182, 256, 16, 0, 0, labelFont)
-	roleCombo = controlWithFont("COMBOBOX", "", 278, 203, 256, 260, 15, 0x00210003, bodyFont)
-	for _, item := range DefaultRoleCatalog {
-		label := fmt.Sprintf("%s  —  ex.: %s", item.Label, item.ExampleDefault)
-		send.Call(roleCombo, cbAddString, 0, uintptr(unsafe.Pointer(ptr(label))))
-	}
-	send.Call(roleCombo, cbSetDroppedWidth, 420, 0)
-	selectRoleCode(initialRole)
-
-	controlWithFont("STATIC", "OPERAÇÃO NESTA INSTALAÇÃO:", 550, 182, 292, 16, 0, 0, labelFont)
-	operationCombo = controlWithFont("COMBOBOX", "", 550, 203, 292, 240, 14, 0x00210003, bodyFont)
-
-	// Callout de Recomendação Inteligente dentro do Card 1 (x: 38..842, y: 246..298)
-	reasonTitleCtrl = controlWithFont("STATIC", "✨ SUGESTÃO INTELIGENTE DO SISTEMA", 52, 252, 776, 16, 0, 0, smallBoldFont)
-	reasonLabel = controlWithFont("STATIC", initialSug.Reason, 52, 270, 776, 22, 0, 0, smallFont)
-
-	// =========================================================================
-	// 3. CARD 2: DADOS DETECTADOS & COMPUTADORES JÁ REGISTRADOS NO CNPJ (y: 322..566)
-	// =========================================================================
-	sec2TitleCtrl = controlWithFont("STATIC", "2. Diagnóstico Local & Computadores Já Registrados no CNPJ", 38, 332, 804, 18, 0, 0, secTitleFont)
-
-	ddLine1, ddLine2 := formatDataDivasLines(dataDivas, currentHost)
-	ddTitleCtrl = controlWithFont("STATIC", "DADOS DETECTADOS AUTOMATICAMENTE NESTE COMPUTADOR (C:\\DataDivas\\config.ini)", 50, 360, 780, 15, 0, 0, smallBoldFont)
-	ddLine1Ctrl = controlWithFont("STATIC", ddLine1, 50, 376, 780, 16, 0, 0, smallFont)
-	ddLine2Ctrl = controlWithFont("STATIC", ddLine2, 50, 393, 780, 15, 0, 0, smallFont)
-
-	initialGroupMsg := "ℹ️ Informe um CNPJ de 14 dígitos acima e clique em Consultar CNPJ para listar os computadores da empresa."
-	if len(initialCnpj) == 11 {
-		initialGroupMsg = "ℹ️ Documento de 11 dígitos (CPF/Demo) lido do config.ini. Para agrupar por CNPJ, informe 14 dígitos ou prossiga com sugestão local."
-	} else if len(initialCnpj) == 14 {
-		initialGroupMsg = "🔄 Sincronizando computadores registrados neste CNPJ…"
-	}
-	groupSummaryLabel = controlWithFont("STATIC", initialGroupMsg, 38, 418, 804, 16, 0, 0, smallFont)
-
-	computersList = controlWithFont("LISTBOX", "", 38, 437, 804, 118, 16, 0x00B00001, monoFont)
-
-	// =========================================================================
-	// 4. CARD 3: STATUS & BOTÕES DE AÇÃO ESTILO APPLE (y: 574..672)
-	// =========================================================================
-	statusLabel = controlWithFont("STATIC", "✅ Status: Pronto para instalar com segurança.", 34, 580, 812, 18, 0, 0, bodyFont)
-
-	checkBtn = controlWithFont("BUTTON", "Verificar Conexão", 20, 612, 160, 38, 3, 0x00010000|bsOwnerDraw, bodyFont)
-	logBtn = controlWithFont("BUTTON", "Abrir Log", 190, 612, 120, 38, 4, 0x00010000|bsOwnerDraw, bodyFont)
+	checkBtn = controlWithFont("BUTTON", "Testar Rede", 24, 415, 112, 38, 3, 0x00010000|bsOwnerDraw, boldBtnFont)
+	logBtn = controlWithFont("BUTTON", "Ver Log", 144, 415, 88, 38, 4, 0x00010000|bsOwnerDraw, boldBtnFont)
 	_ = logBtn
-	cancelBtn = controlWithFont("BUTTON", "Cancelar", 520, 612, 124, 38, 2, 0x00010000|bsOwnerDraw, bodyFont)
+	cancelBtn = controlWithFont("BUTTON", "Cancelar", 308, 415, 102, 38, 2, 0x00010000|bsOwnerDraw, boldBtnFont)
 	_ = cancelBtn
-	installBtn = controlWithFont("BUTTON", "✓ Instalar Acesso Seguro", 656, 612, 204, 38, 1, 0x00010001|bsOwnerDraw, boldBtnFont)
+	installBtn = controlWithFont("BUTTON", "✓  Confirmar e Instalar", 420, 415, 196, 38, 1, 0x00010000|bsOwnerDraw, boldBtnFont)
+	_ = installBtn
 
 	footerCtrl = controlWithFont(
 		"STATIC",
-		"RustDesk 1.4.9  •  Criptografia Ponta a Ponta  •  XPoint Remote v"+Version+"  •  XPoint Soluções Tecnológicas",
-		20,
-		655,
-		840,
-		16,
+		"XPoint Remote v"+Version+"  •  Acesso Remoto Protegido Ponta a Ponta  •  XPoint Soluções",
+		24,
+		458,
+		592,
+		15,
 		0,
 		0,
 		smallFont,
 	)
 
-	populateOperationCombo(nil)
-	populateComputersList(nil, false)
 	invalidate.Call(hwnd, 0, 1)
-	user.NewProc("SetFocus").Call(machineEdit)
+	user.NewProc("SetFocus").Call(companyEdit)
 	user.NewProc("UpdateWindow").Call(hwnd)
-
-	if IsValidCnpj14(initialCnpj) {
-		triggerContextFetch(hwnd)
-	}
 
 	var message windowMessage
 	for {

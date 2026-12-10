@@ -365,3 +365,47 @@ test('reconfiguration shares heartbeat exclusion and leaves an uncertain write g
   assert.equal(f.isGuarded(), true); assert.equal(f.rows.get('enrollment_tokens/enroll-new')!.active, false);
   await assert.rejects(f.enroll.reconfigure!(f.update, '127.0.0.1'), EnrollmentError);
 });
+
+test('generic installer enrollment locks user-typed displayName with [nome_editado:1] while preserving silent config.ini datadivas metadata', async () => {
+  const { extractDataDivasFromNotes, extractDeviceAccessPolicy } = await import('@appremoto/contracts');
+  const f = fixture();
+  const genericEnroll = createEnrollmentService({
+    repository: f.repo,
+    reconfigurationGuard: f.guard,
+    audit: { record: async () => {}, remove: async () => {} },
+    encryptionKey: key,
+    keyVersion: 2,
+    now: () => now,
+    genericPassword: async (tok) => (tok.generic_installer_id ? 'SharedInstallerPass#2026' : undefined),
+  });
+  const genericTok = f.rows.get('enrollment_tokens/enroll-1')!;
+  genericTok.generic_installer_id = 'installer-xpoint-1';
+  genericTok.bootstrap_request_hash = 'a'.repeat(64);
+  f.rows.set('enrollment_tokens/enroll-1', genericTok);
+
+  const res = await genericEnroll(
+    {
+      ...request,
+      displayName: 'Padaria Estrela - Caixa 01',
+      datadivas: {
+        cnpj: '12.345.678/0001-95',
+        razaoSocial: 'SISTEMA DEMO LTDA',
+        nomeFantasia: 'SISTEMA DEMO',
+        ipDataDivas: '192.168.1.10',
+        serial: 'DD-8871',
+      },
+    },
+    '127.0.0.1',
+  );
+
+  const storedDevice = f.rows.get(`devices/${res.deviceId}`)!;
+  assert.equal(storedDevice.display_name, 'Padaria Estrela - Caixa 01');
+  assert.equal(typeof storedDevice.notes, 'string');
+  const policy = extractDeviceAccessPolicy(storedDevice.notes as string);
+  assert.equal(policy.customDisplayName, true);
+  const { datadivas } = extractDataDivasFromNotes(storedDevice.notes as string);
+  assert.equal(datadivas?.cnpj, '12.345.678/0001-95');
+  assert.equal(datadivas?.nomeFantasia, 'SISTEMA DEMO');
+  assert.equal(datadivas?.ipDataDivas, '192.168.1.10');
+  assert.equal(datadivas?.serial, 'DD-8871');
+});

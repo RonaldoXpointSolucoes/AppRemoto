@@ -470,7 +470,7 @@ func InstallWithInput(ctx context.Context, r *Report, input *InstallationInput) 
 						ReplacesDeviceID:        input.ReplacesDeviceID,
 						RebootPromptPending:     false,
 					})
-					if IsValidCnpj14(input.Cnpj) {
+					if input.ReservationID != "" && IsValidCnpj14(input.Cnpj) {
 						devUUID, rdID, curHost := discoverLocalMachineContext()
 						if devUUID != "" && rdID != "" {
 							confirmCtx, cancelConfirm := context.WithTimeout(ctx, 10*time.Second)

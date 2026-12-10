@@ -12,9 +12,76 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 )
 
 const MaxWindowsHostnameLength = 15
+
+func cleanHumanLabel(raw string) string {
+	var sb strings.Builder
+	lastSpace := false
+	for _, r := range strings.TrimSpace(raw) {
+		if unicode.IsControl(r) {
+			continue
+		}
+		if unicode.IsSpace(r) {
+			if sb.Len() > 0 && !lastSpace {
+				sb.WriteByte(' ')
+				lastSpace = true
+			}
+			continue
+		}
+		sb.WriteRune(r)
+		lastSpace = false
+	}
+	return strings.TrimSpace(sb.String())
+}
+
+func foldLabelForComparison(raw string) string {
+	var sb strings.Builder
+	lastSpace := false
+	for _, r := range strings.TrimSpace(raw) {
+		u := stripAccentsRune(r)
+		if (u >= 'A' && u <= 'Z') || (u >= '0' && u <= '9') {
+			sb.WriteRune(u)
+			lastSpace = false
+		} else if sb.Len() > 0 && !lastSpace {
+			sb.WriteByte(' ')
+			lastSpace = true
+		}
+	}
+	return strings.TrimSpace(sb.String())
+}
+
+// ComposeInstallerDisplayName combines the user-typed company and computer names
+// into the exact friendly display label shown in the technician's panel, avoiding
+// duplicate prefixes when the user already typed the company name inside the PC box.
+func ComposeInstallerDisplayName(companyName, machineName string) string {
+	comp := cleanHumanLabel(companyName)
+	mach := cleanHumanLabel(machineName)
+	var result string
+	switch {
+	case comp == "" && mach == "":
+		return ""
+	case comp == "":
+		result = mach
+	case mach == "":
+		result = comp
+	default:
+		compFold := foldLabelForComparison(comp)
+		machFold := foldLabelForComparison(mach)
+		if compFold != "" && (machFold == compFold || strings.HasPrefix(machFold, compFold+" ")) {
+			result = mach
+		} else {
+			result = comp + " - " + mach
+		}
+	}
+	if utf8.RuneCountInString(result) > 128 {
+		runes := []rune(result)
+		result = strings.TrimRight(string(runes[:128]), " -")
+	}
+	return result
+}
 
 type ComputerRoleDefinition struct {
 	Code           string `json:"code"`

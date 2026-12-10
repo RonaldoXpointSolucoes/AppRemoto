@@ -778,11 +778,12 @@ export function createAppwriteServices(config: ApiConfig): TechnicianServices {
                 if (sibNotes) {
                   const { datadivas: sibDd, cleanNotes: sibClean } = extractDataDivasFromNotes(sibNotes);
                   const sibPolicy = extractDeviceAccessPolicy(sibClean);
-                  if (sibPolicy.customDisplayName && sibDisplay) {
-                    normalizedData.display_name = sibDisplay;
-                  }
                   const currNotes = typeof normalizedData.notes === 'string' ? normalizedData.notes : '';
                   const { datadivas: currDd, cleanNotes: currClean } = extractDataDivasFromNotes(currNotes);
+                  const currPolicy = extractDeviceAccessPolicy(currClean);
+                  if (!currPolicy.customDisplayName && sibPolicy.customDisplayName && sibDisplay) {
+                    normalizedData.display_name = sibDisplay;
+                  }
                   let nextClean = currClean ?? '';
                   const folderTag = sibClean ? /\[pasta:[^\]]+\]/i.exec(sibClean) : null;
                   if (folderTag && !/\[pasta:[^\]]+\]/i.test(nextClean)) {

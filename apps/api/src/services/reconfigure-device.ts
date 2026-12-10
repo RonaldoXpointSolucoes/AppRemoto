@@ -1,5 +1,5 @@
 import { randomUUID, timingSafeEqual } from 'node:crypto';
-import { mergeDataDivasIntoNotes, type EnrollRequest, type ReconfigureResponse } from '@appremoto/contracts';
+import { encodeDeviceAccessNotes, extractDataDivasFromNotes, extractDeviceAccessPolicy, mergeDataDivasIntoNotes, type EnrollRequest, type ReconfigureResponse } from '@appremoto/contracts';
 import { IndeterminateEnrollmentWrite, type EnrollmentData, type EnrollmentRepository,
   type EnrollmentToken, type HeartbeatTokenRepository } from '../repositories/enrollment.ts';
 import type { AuditRepository, EnrollmentAudit } from '../repositories/audit.ts';
@@ -82,9 +82,24 @@ export async function reconfigureExistingDevice(c: Context): Promise<Reconfigure
     }
     await activeToken(expected);
     // Narrow patch: identity, credentials and heartbeat data stay intact.
+    const rawCurrentNotes = typeof currentDevice.notes === 'string' ? currentDevice.notes : null;
+    const isGenericInstall = typeof token.generic_installer_id === 'string' && token.generic_installer_id.length > 0;
+    let baseNotes: string | null = rawCurrentNotes;
+    if (isGenericInstall) {
+      const { datadivas: prevDd } = extractDataDivasFromNotes(rawCurrentNotes);
+      const prevPolicy = extractDeviceAccessPolicy(rawCurrentNotes);
+      const encodedClean = encodeDeviceAccessNotes({
+        folderName: prevPolicy.folderName,
+        adminOnlyAccess: prevPolicy.adminOnlyAccess,
+        accessPasswordHash: prevPolicy.accessPasswordHash,
+        customDisplayName: true,
+        notes: prevPolicy.cleanNotes,
+      });
+      baseNotes = prevDd ? mergeDataDivasIntoNotes(encodedClean, prevDd) : encodedClean;
+    }
     const nextNotes = request.datadivas
-      ? mergeDataDivasIntoNotes(typeof currentDevice.notes === 'string' ? currentDevice.notes : null, request.datadivas)
-      : currentDevice.notes;
+      ? mergeDataDivasIntoNotes(baseNotes, request.datadivas)
+      : (baseNotes ?? currentDevice.notes);
     await repo.write('devices', deviceId, { ...currentDevice, display_name: request.displayName, ...(nextNotes !== undefined ? { notes: nextNotes } : {}) }, currentDevice);
     await c.audit.record(randomUUID(), { ...c.event, retry: true });
     await repo.write('enrollment_receipts', receiptId, { ...pending, status: 'committed', token_use_consumed: true }, pending);

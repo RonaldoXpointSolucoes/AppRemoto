@@ -230,7 +230,45 @@ func diagnostic(err error) string {
 	return "FAILED"
 }
 
-var stepLabels = []string{"Validar pacote e autorizar cadastro", "Preparar RustDesk e servico automatico", "Preparar servico XPoint", "Configurar servidores e permissoes", "Cadastrar computador e senha", "Confirmar comunicacao com o painel"}
+var stepLabels = []string{
+	"Autorizar instalação segura no servidor XPoint",
+	"Preparar motor de acesso remoto e serviço automático",
+	"Configurar agente de proteção local",
+	"Aplicar criptografia e permissões de suporte",
+	"Vincular identificação deste computador no painel",
+	"Confirmar presença online imediata",
+}
+
+func (r *Report) ProgressPercent() int {
+	events := r.Events()
+	states := [7]string{}
+	for _, e := range events {
+		if e.Step > 0 && e.Step <= 6 {
+			states[e.Step] = e.Result
+		}
+	}
+	okCount := 0
+	activeBonus := 0
+	for i := 1; i <= 6; i++ {
+		switch states[i] {
+		case "OK":
+			okCount++
+		case "START", "WAIT":
+			activeBonus = 8
+		}
+	}
+	if states[6] == "OK" {
+		return 100
+	}
+	pct := okCount*16 + activeBonus
+	if pct < 6 {
+		pct = 6
+	}
+	if pct > 96 {
+		pct = 96
+	}
+	return pct
+}
 
 func (r *Report) ProgressText() string {
 	events := r.Events()
@@ -238,7 +276,7 @@ func (r *Report) ProgressText() string {
 	var stepStart [7]time.Time
 	var last Event
 	for _, e := range events {
-		if e.Step > 0 {
+		if e.Step > 0 && e.Step <= 6 {
 			if stepStart[e.Step].IsZero() {
 				stepStart[e.Step] = e.At
 			}
@@ -248,25 +286,28 @@ func (r *Report) ProgressText() string {
 	}
 	var b strings.Builder
 	for i, label := range stepLabels {
-		mark := "[ ]"
+		mark := "○"
 		switch states[i+1] {
 		case "OK":
-			mark = "[OK]"
+			mark = "✓"
 		case "ERROR":
-			mark = "[ERRO]"
+			mark = "✕"
 		case "START", "WAIT":
-			mark = "[... ]"
+			mark = "▶"
 		}
-		fmt.Fprintf(&b, "%s %d. %s\r\n", mark, i+1, label)
+		fmt.Fprintf(&b, " %s   %d. %s\r\n", mark, i+1, label)
 	}
 	if last.Operation != "" {
 		ref := last.At
-		if last.Step > 0 && !stepStart[last.Step].IsZero() && (last.Result == "WAIT" || last.Operation == "HEARTBEAT_REQUEST" || last.Operation == "HEARTBEAT_RETRY") {
+		if last.Step > 0 && last.Step <= 6 && !stepStart[last.Step].IsZero() && (last.Result == "WAIT" || last.Operation == "HEARTBEAT_REQUEST" || last.Operation == "HEARTBEAT_RETRY") {
 			ref = stepStart[last.Step]
 		}
-		fmt.Fprintf(&b, "\r\nOperacao: %s (%ds)\r\n", last.Operation, int(time.Since(ref).Seconds()))
+		elapsed := int(time.Since(ref).Seconds())
+		if elapsed < 0 {
+			elapsed = 0
+		}
+		fmt.Fprintf(&b, "\r\n Etapa atual: %s (%ds)", last.Operation, elapsed)
 	}
-	b.WriteString("\r\nLog: " + r.Path() + "\r\nFechar esta janela apenas oculta o progresso.")
 	return b.String()
 }
 

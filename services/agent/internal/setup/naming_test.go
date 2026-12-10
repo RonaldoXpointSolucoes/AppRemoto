@@ -56,3 +56,24 @@ func TestLocalSuggestNameForRoleFillsSequenceGapsAndRetainsOffline(t *testing.T)
 		t.Fatalf("expected SERVIDOR to be available when allowSameName=SERVIDOR, got %+v", srvReinstall)
 	}
 }
+
+func TestComposeInstallerDisplayNamePreservesUserInputWithoutDuplication(t *testing.T) {
+	cases := []struct {
+		company string
+		machine string
+		want    string
+	}{
+		{"Padaria Estrela", "Caixa 01", "Padaria Estrela - Caixa 01"},
+		{"  Padaria   Estrela  ", "  Balcão Recepção  ", "Padaria Estrela - Balcão Recepção"},
+		{"Padaria Estrela", "Padaria Estrela - Caixa 02", "Padaria Estrela - Caixa 02"},
+		{"Padaria Estrela", "padaria estrela caixa 03", "padaria estrela caixa 03"},
+		{"Clínica São José", "Clinica Sao Jose - Servidor", "Clinica Sao Jose - Servidor"},
+		{"Mercado Central", "Mercado Central", "Mercado Central"},
+		{"", "Notebook Financeiro", "Notebook Financeiro"},
+	}
+	for _, tc := range cases {
+		if got := ComposeInstallerDisplayName(tc.company, tc.machine); got != tc.want {
+			t.Fatalf("ComposeInstallerDisplayName(%q, %q) = %q, want %q", tc.company, tc.machine, got, tc.want)
+		}
+	}
+}

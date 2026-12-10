@@ -79,6 +79,7 @@ export function GenericInstallerDownload({ service, onSessionExpired }: { servic
   const [gdriveStatus, setGdriveStatus] = useState<GDriveStatusResponse | null>(null);
   const [gdriveBusy, setGdriveBusy] = useState(false);
   const [gdriveMessage, setGdriveMessage] = useState('');
+  const autoDownloadTriggered = useRef(false);
 
   const current = () => active.current && sessionEpoch(client) === epoch;
   async function terminal(failure: unknown) {
@@ -131,6 +132,21 @@ export function GenericInstallerDownload({ service, onSessionExpired }: { servic
     })();
     return () => { cancelled = true; };
   }, [service, revision, epoch]);
+
+  useEffect(() => {
+    if (!ready || loading || autoDownloadTriggered.current || typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    const dl = params.get('download');
+    if (dl === 'x64' || dl === 'win7' || dl === 'x86') {
+      autoDownloadTriggered.current = true;
+      try {
+        window.history.replaceState({}, '', window.location.pathname);
+      } catch {
+        // Ignore history restrictions
+      }
+      void directStreamDownload(dl);
+    }
+  }, [ready, loading]);
 
   async function issueOrReusePackage() {
     const existing = installers.find((item) => item.id === selected && item.active && !item.revokedAt);
@@ -330,9 +346,9 @@ export function GenericInstallerDownload({ service, onSessionExpired }: { servic
 
   return <section className="automatic-setup" aria-labelledby="generic-setup-title">
     <div className="setup-introduction">
-      <p className="eyebrow">Instalador completo 1.4.3 · Windows 10/11 (64 e 32 bits) & Windows 7 · Hospedagem 100% Coolify & Google Drive</p>
+      <p className="eyebrow">Instalador completo 1.4.4 · Windows 10/11 (64 e 32 bits) & Windows 7 · Interface Moderna Simplificada</p>
       <h1 id="generic-setup-title">Um instalador para todos os computadores.</h1>
-      <p>Baixe uma vez e use o mesmo arquivo nos computadores dos clientes. Se o RustDesk já estiver instalado, ele aplica os padrões da XPoint. Se não estiver, instala tudo com interface moderna de alta confiança, lê automaticamente os dados do <code>C:\DataDivas\config.ini</code> e sugere a função e numeração sequencial por CNPJ sem alterar o nome do computador no Windows.</p>
+      <p>Baixe uma vez e use o mesmo arquivo nos computadores dos clientes. Com nova interface moderna e simplificada, o usuário informa apenas o <strong>Nome da Empresa</strong> e o <strong>Nome do PC</strong> — aparecendo exatamente assim na sua lista de dispositivos, enquanto os dados técnicos da máquina continuam sincronizados silenciosamente em segundo plano.</p>
     </div>
     {loading && <p role="status">Carregando instalador…</p>}
     {!sessionCleared && <div className="installer-form">
@@ -343,7 +359,7 @@ export function GenericInstallerDownload({ service, onSessionExpired }: { servic
       <div className="installer-options-section">
         <div className="installer-options-header">
           <h2 className="installer-options-title">Opções de Download por Sistema Operacional</h2>
-          <span className="installer-version-pill">EXE v1.4.3 · Coolify Direct + Google Drive</span>
+          <span className="installer-version-pill">EXE v1.4.4 · Coolify Direct + Google Drive</span>
         </div>
         <ul className="installer-options-list" aria-label="Lista de instaladores disponíveis">
           <li className="installer-option-card installer-option-recommended">
@@ -352,13 +368,13 @@ export function GenericInstallerDownload({ service, onSessionExpired }: { servic
                 <span className="installer-badge installer-badge-emerald">
                   <Monitor aria-hidden="true" size={13} /> Recomendado · 64 bits (x64)
                 </span>
-                <span className="installer-badge installer-badge-neutral">EXE v1.4.3</span>
+                <span className="installer-badge installer-badge-neutral">EXE v1.4.4</span>
                 <span className="installer-badge installer-badge-neutral">30,9 MB</span>
                 <span className="installer-badge installer-badge-neutral">RustDesk 1.4.9</span>
               </div>
               <strong className="installer-option-name">1. Windows 10 e Windows 11 (64 bits)</strong>
               <p className="installer-option-desc">
-                Arquivo: <code>XPoint-Instalar-Completo.exe</code> — Indicado para a maioria dos computadores modernos com Windows 10 ou Windows 11 (64 bits).
+                Arquivo: <code>XPoint-Instalar-Completo.exe</code> — Versão mais completa e utilizada, indicada para computadores com Windows 10 ou Windows 11 (64 bits).
               </p>
             </div>
             <div className="installer-option-actions">
@@ -383,7 +399,7 @@ export function GenericInstallerDownload({ service, onSessionExpired }: { servic
                 <span className="installer-badge installer-badge-amber">
                   <ShieldCheck aria-hidden="true" size={13} /> Windows 7 (32 e 64 bits)
                 </span>
-                <span className="installer-badge installer-badge-neutral">EXE v1.4.3</span>
+                <span className="installer-badge installer-badge-neutral">EXE v1.4.4</span>
                 <span className="installer-badge installer-badge-neutral">18,6 MB</span>
                 <span className="installer-badge installer-badge-neutral">RustDesk 1.4.9 Sciter</span>
               </div>
@@ -410,7 +426,7 @@ export function GenericInstallerDownload({ service, onSessionExpired }: { servic
                 <span className="installer-badge installer-badge-cyan">
                   <Cpu aria-hidden="true" size={13} /> Sistemas 32 bits (x86)
                 </span>
-                <span className="installer-badge installer-badge-neutral">EXE v1.4.3</span>
+                <span className="installer-badge installer-badge-neutral">EXE v1.4.4</span>
                 <span className="installer-badge installer-badge-neutral">18,6 MB</span>
                 <span className="installer-badge installer-badge-neutral">RustDesk 1.4.9 x86</span>
               </div>
@@ -440,8 +456,8 @@ export function GenericInstallerDownload({ service, onSessionExpired }: { servic
             <strong>Dados do Último Update & Armazenamento</strong>
           </div>
           <ul className="installer-meta-list">
-            <li><span>Versão do Instalador (EXE):</span> <strong>v1.4.3 (Build Produção)</strong></li>
-            <li><span>Versão da Plataforma:</span> <strong>v1.9.0</strong></li>
+            <li><span>Versão do Instalador (EXE):</span> <strong>v1.4.4 (Build Produção)</strong></li>
+            <li><span>Versão da Plataforma:</span> <strong>v1.9.1</strong></li>
             <li><span>Infraestrutura de Download:</span> <strong>Coolify Direct + Espelho Google Drive (Sem Vercel)</strong></li>
             <li><span>Motor RustDesk Embutido:</span> <strong>v1.4.9 (Servidor XPoint Pré-configurado)</strong></li>
             <li><span>Arquiteturas Homologadas:</span> <strong>Win 10/11 (x64), Win 7 (32/64 bits) e PC 32 bits (x86)</strong></li>
@@ -460,7 +476,7 @@ export function GenericInstallerDownload({ service, onSessionExpired }: { servic
               {gdriveStatus?.storageQuota ? ` · Espaço: ${gdriveStatus.storageQuota.usedGb} GB usados${gdriveStatus.storageQuota.totalGb ? ` de ${gdriveStatus.storageQuota.totalGb} GB` : ''}` : ''}
             </p>
             <div className="flex flex-wrap gap-2 items-center text-xs opacity-90">
-              <span className="inline-flex items-center gap-1"><FolderTree size={13} /> <code>AppRemoto-XPoint/01-Instaladores-Publicos/v1.4.3/</code></span>
+              <span className="inline-flex items-center gap-1"><FolderTree size={13} /> <code>AppRemoto-XPoint/01-Instaladores-Publicos/v1.4.4/</code></span>
               <span className="inline-flex items-center gap-1"><Globe size={13} /> Links públicos (<code>anyone: reader</code>)</span>
             </div>
             {mirrorEntries.length > 0 && (
@@ -493,39 +509,39 @@ export function GenericInstallerDownload({ service, onSessionExpired }: { servic
       <div className="installer-release-card">
         <div className="installer-release-card-header">
           <Sparkles aria-hidden="true" size={16} className="text-cyan-400" />
-          <strong>O Que Há de Novo na v1.9.0 (Presença Real HBBS, Preflight &amp; Auto-Cura RustDesk EXE v1.4.3)</strong>
+          <strong>O Que Há de Novo na v1.9.1 (Novo Instalador Simplificado &amp; Camuflagem Visual EXE v1.4.4)</strong>
         </div>
         <ul className="installer-whatsnew-list">
           <li>
             <CheckCircle2 aria-hidden="true" size={15} className="installer-check-icon" />
             <div>
-              <strong>Status Real &amp; Preflight HBBS na Conexão (v1.9.0):</strong> A API e o painel agora cruzam o heartbeat com o estado real no servidor RustDesk (<code>179.199.142.157:21115</code>), evitando falso "Online" por 5 minutos e explicando com clareza falhas como <code>RUSTDESK_PEER_OFFLINE</code> antes de abrir o aplicativo.
+              <strong>Interface Visual Moderna em 2 Campos (EXE v1.4.4):</strong> O instalador agora solicita apenas o <strong>Nome da Empresa</strong> e o <strong>Nome deste Computador (PC)</strong> com opções rápidas em 1 clique e barra de progresso visual, entregando uma experiência limpa e imediata para o cliente.
             </div>
           </li>
           <li>
             <CheckCircle2 aria-hidden="true" size={15} className="installer-check-icon" />
             <div>
-              <strong>Auto-Cura Contínua do Serviço RustDesk (EXE v1.4.3):</strong> O serviço <code>XPointRemoteAgent</code> agora monitora e reinicia automaticamente o serviço Windows <code>RustDesk</code> caso pare/trave após suspensão ou reinicialização.
+              <strong>Camuflagem do <code>config.ini</code> com Sincronização Silenciosa:</strong> Todos os dados técnicos da máquina continuam sendo coletados e enviados silenciosamente ao servidor no momento da instalação, sem exibir dados internos na tela do usuário final.
             </div>
           </li>
           <li>
             <CheckCircle2 aria-hidden="true" size={15} className="installer-check-icon" />
             <div>
-              <strong>Suíte de Ferramentas para o Time Técnico (EXE v1.4.3):</strong> Comandos em 1 clique (Destravar Spooler de Impressão, Sincronizar Hora Oficial SEFAZ/NTP, Reiniciar Banco Firebird/SQL e Limpar Temporários), Detector de Troca de IP do Servidor DataDivas, Espelho Remoto do <code>config.ini</code>, Monitor de Certificado Digital A1, Filtro de Alertas Críticos e Modo Diagnóstico Local (<code>--info</code>).
+              <strong>Nome Exato na Lista de Dispositivos (v1.9.1):</strong> O computador passa a aparecer no painel exatamente com o nome digitado e confirmado pelo usuário na instalação, sem truncamento a 15 caracteres nem sobrescrita automática.
             </div>
           </li>
         </ul>
       </div>
 
-      <p className="field-hint">Empresa, grupo por CNPJ e função padronizada do computador são sugeridos automaticamente durante a instalação. Não é necessário abrir nem entrar no painel no computador do cliente.</p>
+      <p className="field-hint">Basta enviar o arquivo ou o link ao cliente: ele digita o nome da empresa e do PC, confirma e a máquina aparece na hora no seu painel.</p>
     </div>}
     {error && <p className="error-state" role="alert">{error}</p>}
     {error && !loading && <button className="command-button guide-link" type="button" disabled={busy} onClick={() => setRevision((value) => value + 1)}>Atualizar autorizações</button>}
     {message && <p role="status">{message}</p>}
     <ol className="automatic-steps" aria-label="Como instalar">
-      <li><span aria-hidden="true">1</span><div><strong>Execute no computador do cliente</strong><p>Abra XPoint-Instalar-Completo.exe e aceite a solicitação de administrador do Windows. O cabeçalho de segurança confirma a autenticidade e criptografia TLS.</p></div></li>
-      <li><span aria-hidden="true">2</span><div><strong>Confira o CNPJ, a função e o nome sugerido</strong><p>O instalador lê o C:\DataDivas\config.ini, sincroniza os computadores do CNPJ, sugere o próximo número livre (ex.: CAIXA-01, SERVIDOR) e aplica a senha padrão de acesso.</p></div></li>
-      <li><span aria-hidden="true">3</span><div><strong>Aguarde a conclusão imediata</strong><p>A janela mostra cada etapa com transparência. O computador aparece imediatamente no painel com o botão Conectar.</p></div></li>
+      <li><span aria-hidden="true">1</span><div><strong>Execute no computador do cliente</strong><p>Abra XPoint-Instalar-Completo.exe e aceite a solicitação de administrador do Windows. O cabeçalho confirma a conexão segura criptografada.</p></div></li>
+      <li><span aria-hidden="true">2</span><div><strong>Digite o nome da empresa e do PC</strong><p>Informe o nome da empresa e como deseja identificar o computador (ou clique em uma opção rápida como Caixa 01, Servidor ou Financeiro) e clique em Confirmar e Instalar.</p></div></li>
+      <li><span aria-hidden="true">3</span><div><strong>Pronto para conectar no painel</strong><p>A barra visual conclui a configuração em segundos e o computador aparece na lista de dispositivos exatamente com o nome digitado.</p></div></li>
     </ol>
     <p>Se houver falha, o instalador cria um <strong>log com o mesmo nome do executável</strong>, na mesma pasta. Ele informa a etapa e o código do erro.</p>
     <Link href="/devices" className="command-button guide-link">Ver dispositivos</Link>
