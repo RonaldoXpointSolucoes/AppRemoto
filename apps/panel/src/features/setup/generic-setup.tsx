@@ -457,7 +457,7 @@ export function GenericInstallerDownload({ service, onSessionExpired }: { servic
           </div>
           <ul className="installer-meta-list">
             <li><span>Versão do Instalador (EXE):</span> <strong>v1.4.5 (Build Produção)</strong></li>
-            <li><span>Versão da Plataforma:</span> <strong>v1.9.2</strong></li>
+            <li><span>Versão da Plataforma:</span> <strong>v1.9.3</strong></li>
             <li><span>Infraestrutura de Download:</span> <strong>Coolify Direct + Espelho Google Drive (Sem Vercel)</strong></li>
             <li><span>Motor RustDesk Embutido:</span> <strong>v1.4.9 (Servidor XPoint Pré-configurado)</strong></li>
             <li><span>Arquiteturas Homologadas:</span> <strong>Win 10/11 (x64), Win 7 (32/64 bits) e PC 32 bits (x86)</strong></li>
@@ -509,7 +509,7 @@ export function GenericInstallerDownload({ service, onSessionExpired }: { servic
       <div className="installer-release-card">
         <div className="installer-release-card-header">
           <Sparkles aria-hidden="true" size={16} className="text-cyan-400" />
-          <strong>O Que Há de Novo na v1.9.2 (Novo Instalador Simplificado &amp; Camuflagem Visual EXE v1.4.5)</strong>
+          <strong>O Que Há de Novo na v1.9.3 (Exibição Coerente na Tabela, Busca Hífen/SERVER &amp; Proteção Contra Nomes Genéricos)</strong>
         </div>
         <ul className="installer-whatsnew-list">
           <li>
@@ -527,7 +527,7 @@ export function GenericInstallerDownload({ service, onSessionExpired }: { servic
           <li>
             <CheckCircle2 aria-hidden="true" size={15} className="installer-check-icon" />
             <div>
-              <strong>Nome Exato na Lista de Dispositivos (v1.9.2):</strong> O computador passa a aparecer no painel exatamente com o nome digitado e confirmado pelo usuário na instalação, sem truncamento a 15 caracteres nem sobrescrita automática.
+              <strong>Nome Coerente na Tabela e Proteção Contra Sobrescrita (v1.9.3):</strong> A visualização em Tabela e os detalhes exibem sempre o nome completo da empresa + função (ex.: BURGUER PLUS - SERVIDOR), e nomes genéricos como SERVIDOR ou SERVER não recebem bloqueio nem sobrescrevem cadastros já identificados.
             </div>
           </li>
         </ul>

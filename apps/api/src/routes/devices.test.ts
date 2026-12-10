@@ -470,3 +470,54 @@ test('projects rustdeskOnline when available and strips it for legacy strict app
     await app.close();
   }
 });
+
+test('keeps branded BURGUER PLUS - SERVIDOR over generic ONLINE SERVIDOR duplicate on same RustDesk ID and matches hyphenated searches', async () => {
+  const records = [
+    device('burguer-rich', 'a', {
+      createdAt: '2026-09-20T16:22:28.000Z',
+      lastSeenAt: '2026-09-29T01:50:12.000Z',
+      displayName: 'BURGUER PLUS - SERVIDOR',
+      hostname: 'SERVER',
+      rustdeskId: '124728515',
+      notes: '[pasta:X-Point Soluções][nome_editado:1][datadivas:{"nomeFantasia":"BURGUER PLUS","razaoSocial":"BURGUER PLUS HAMBURGUERIA LTDA","funcao":"SERVIDOR"}]',
+    }),
+    device('burguer-generic-dup', 'a', {
+      createdAt: '2026-09-30T10:00:00.000Z',
+      lastSeenAt: '2026-09-30T11:59:50.000Z',
+      displayName: 'SERVIDOR',
+      hostname: 'SERVER',
+      rustdeskId: '124728515',
+      osVersion: '11 Pro · IP 192.168.0.198',
+      notes: '[nome_editado:1]',
+    }),
+  ];
+
+  const combined = await get('/v1/devices', services(records, []));
+  assert.equal(combined.statusCode, 200);
+  const body = combined.json();
+  assert.equal(body.devices.length, 1);
+  assert.equal(body.devices[0].id, 'burguer-rich');
+  assert.equal(body.devices[0].displayName, 'BURGUER PLUS - SERVIDOR');
+  assert.equal(body.devices[0].status, 'ONLINE');
+  assert.equal(body.devices[0].osVersion, '11 Pro · IP 192.168.0.198');
+
+  const merged = await get('/v1/devices?search=Burguer%20Plus%20-%20Servidor', services(records, []));
+  assert.equal(merged.statusCode, 200);
+  assert.equal(merged.json().devices.length, 1);
+  assert.equal(merged.json().devices[0].displayName, 'BURGUER PLUS - SERVIDOR');
+
+  const noDataDivas = [
+    device('server-alias', 'a', {
+      displayName: 'SERVER',
+      hostname: 'SERVER',
+      notes: null,
+    }),
+  ];
+  const orgDeps = services(noDataDivas, []);
+  orgDeps.organizations = {
+    listActive: async () => [{ id: 'a', name: 'BURGUER PLUS HAMBURGUERIA LTDA', slug: 'burguer', active: true }],
+  };
+  const byServerAlias = await get('/v1/devices?search=Burguer%20Plus%20Servidor', orgDeps);
+  assert.equal(byServerAlias.statusCode, 200);
+  assert.deepEqual(byServerAlias.json().devices.map((r: { id: string }) => r.id), ['server-alias']);
+});

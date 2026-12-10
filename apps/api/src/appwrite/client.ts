@@ -10,6 +10,7 @@ import {
 
 import type { ApiConfig } from '../config.ts';
 import type { TechnicianServices } from '../plugins/technician-auth.ts';
+import { isGenericOrAutoDisplayName } from '../services/device-name-policy.ts';
 import { createOrganizationRepository, type Organization } from '../repositories/organizations.ts';
 import {
   createTechnicianRepository,
@@ -774,20 +775,35 @@ export function createAppwriteServices(config: ApiConfig): TechnicianServices {
               for (const sib of siblings.documents) {
                 if (sib.$id === id) continue;
                 const sibNotes = typeof sib.notes === 'string' ? sib.notes : null;
-                const sibDisplay = typeof sib.display_name === 'string' ? sib.display_name : '';
+                const sibDisplay = typeof sib.display_name === 'string' ? sib.display_name.trim() : '';
                 if (sibNotes) {
                   const { datadivas: sibDd, cleanNotes: sibClean } = extractDataDivasFromNotes(sibNotes);
                   const sibPolicy = extractDeviceAccessPolicy(sibClean);
                   const currNotes = typeof normalizedData.notes === 'string' ? normalizedData.notes : '';
                   const { datadivas: currDd, cleanNotes: currClean } = extractDataDivasFromNotes(currNotes);
                   const currPolicy = extractDeviceAccessPolicy(currClean);
-                  if (!currPolicy.customDisplayName && sibPolicy.customDisplayName && sibDisplay) {
+                  const currDisplay = typeof normalizedData.display_name === 'string' ? normalizedData.display_name.trim() : '';
+                  const rdId = typeof normalizedData.rustdesk_id === 'string' ? normalizedData.rustdesk_id : '';
+                  const sibIsGeneric = isGenericOrAutoDisplayName(sibDisplay, rdId);
+                  const currIsGeneric = isGenericOrAutoDisplayName(currDisplay, rdId);
+                  let preserveCustomFlag = currPolicy.customDisplayName && !currIsGeneric;
+                  if (
+                    sibDisplay &&
+                    !sibIsGeneric &&
+                    ((!currPolicy.customDisplayName && sibPolicy.customDisplayName) || currIsGeneric)
+                  ) {
                     normalizedData.display_name = sibDisplay;
+                    preserveCustomFlag = Boolean(sibPolicy.customDisplayName);
                   }
                   let nextClean = currClean ?? '';
                   const folderTag = sibClean ? /\[pasta:[^\]]+\]/i.exec(sibClean) : null;
                   if (folderTag && !/\[pasta:[^\]]+\]/i.test(nextClean)) {
                     nextClean = `${folderTag[0]} ${nextClean}`.trim();
+                  }
+                  if (preserveCustomFlag && !/\[nome_editado:1\]/i.test(nextClean)) {
+                    nextClean = `[nome_editado:1]${nextClean}`.trim();
+                  } else if (!preserveCustomFlag && /\[nome_editado:1\]/i.test(nextClean)) {
+                    nextClean = nextClean.replace(/\[nome_editado:1\]/gi, '').trim();
                   }
                   const accessTag = sibClean ? /\[acesso:\{[^\]]*\}\]/i.exec(sibClean) : null;
                   if (accessTag && !/\[acesso:\{[^\]]*\}\]/i.test(nextClean)) {

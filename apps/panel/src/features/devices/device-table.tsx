@@ -100,7 +100,7 @@ function DeviceRows({ devices, statusState, service, canConnect, canManage, isAd
       )}
       <div className="device-action-row">
         {service.getDeviceDetails && service.getConnectionHistory && <button type="button" className="text-button" onClick={() => onDetails(device)}>Detalhes e opções</button>}
-        {service.deleteDevice && canManage(device.organizationId) && !adminOnlyBlocked && <button type="button" className="danger-icon-button" title={`Excluir ${device.displayName}`} aria-label={`Excluir ${device.displayName}`} onClick={() => onDeletePrompt(device)}>
+        {service.deleteDevice && canManage(device.organizationId) && !adminOnlyBlocked && <button type="button" className="danger-icon-button" title={`Excluir ${title}`} aria-label={`Excluir ${title}`} onClick={() => onDeletePrompt(device)}>
           <Trash2 size={16} aria-hidden="true" />
         </button>}
       </div>
@@ -111,13 +111,22 @@ function DeviceRows({ devices, statusState, service, canConnect, canManage, isAd
     <div className="device-table-wrap">
       <table className="device-table" aria-label="Dispositivos remotos">
         <thead><tr>{['Dispositivo', 'Organizacao', 'Hostname', 'Sistema operacional', 'RustDesk ID', 'Status', 'Ultima atividade', 'Acesso'].map((label) => <th key={label} scope="col">{label}</th>)}</tr></thead>
-        <tbody>{rowsWithAction.map(({ device, actionEl }) => <tr key={device.id}>
-          <td className="device-value">{device.displayName}</td><td className="device-value">{device.organizationName}</td>
-          <td className="device-value">{device.hostname}</td><td className="device-value">{device.operatingSystem} {device.osVersion}</td>
-          <td className="device-value">{device.rustdeskId}</td><td><DeviceStatus device={device} state={statusState} /></td>
-          <td className="device-value">{formatLastSeen(device.lastSeenAt)}</td>
-          <td>{actionEl}</td>
-        </tr>)}</tbody>
+        <tbody>{rowsWithAction.map(({ device, actionEl }) => {
+          const coherentTitle = resolveCoherentDevicePresentation(device, getDeviceFolderName(device)).mainTitle;
+          const cellTooltip =
+            device.displayName.trim().toUpperCase() !== coherentTitle.trim().toUpperCase()
+              ? `${coherentTitle} (cadastro original: ${device.displayName})`
+              : coherentTitle;
+          return (
+            <tr key={device.id}>
+              <td className="device-value" title={cellTooltip}>{coherentTitle}</td><td className="device-value">{device.organizationName}</td>
+              <td className="device-value">{device.hostname}</td><td className="device-value">{device.operatingSystem} {device.osVersion}</td>
+              <td className="device-value">{device.rustdeskId}</td><td><DeviceStatus device={device} state={statusState} /></td>
+              <td className="device-value">{formatLastSeen(device.lastSeenAt)}</td>
+              <td>{actionEl}</td>
+            </tr>
+          );
+        })}</tbody>
       </table>
     </div>
     <div className="device-records">{rowsWithAction.map(({ device, actionEl }) => <DeviceRecord key={device.id} device={device} statusState={statusState} action={actionEl} />)}</div>
@@ -296,7 +305,7 @@ export function DeviceDirectory({ service, onSessionExpired }: { service: Device
   useEffect(() => {
     emitToChatbotHost({
       type: 'XPOINT_REMOTE_READY',
-      version: 'v1.9.2',
+      version: 'v1.9.3',
       embedded: isEmbedMode,
       authenticated: true,
       activeCnpj: chatbotContextRef.current?.cnpj || null,
@@ -310,7 +319,7 @@ export function DeviceDirectory({ service, onSessionExpired }: { service: Device
       if (action.action === 'PING') {
         emitToChatbotHost({
           type: 'XPOINT_REMOTE_PONG',
-          version: 'v1.9.2',
+          version: 'v1.9.3',
           authenticated: true,
           activeCnpj: chatbotContextRef.current?.cnpj || null,
           timestamp: new Date().toISOString(),
@@ -546,7 +555,7 @@ export function DeviceDirectory({ service, onSessionExpired }: { service: Device
       type: 'XPOINT_REMOTE_SESSION_STARTED',
       protocolNumber,
       deviceId: device.id,
-      displayName: device.displayName,
+      displayName: coherentName,
       hostname: device.hostname,
       rustdeskId: device.rustdeskId,
       organizationName: device.organizationName,
@@ -752,10 +761,10 @@ export function DeviceDirectory({ service, onSessionExpired }: { service: Device
                 type="button"
                 className="version-badge version-badge-btn"
                 onClick={handleOpenChangelog}
-                title="Clique para ver todas as novidades da versão v1.9.2"
-                aria-label="Ver novidades da versão v1.9.2 (mobile)"
+                title="Clique para ver todas as novidades da versão v1.9.3"
+                aria-label="Ver novidades da versão v1.9.3 (mobile)"
               >
-                v1.9.2
+                v1.9.3
               </button>
             </div>
           </div>
@@ -823,10 +832,10 @@ export function DeviceDirectory({ service, onSessionExpired }: { service: Device
               type="button"
               className="version-badge version-badge-btn"
               onClick={handleOpenChangelog}
-              title="Clique para ver todas as novidades da versão v1.9.2"
-              aria-label="Ver novidades da versão v1.9.2"
+              title="Clique para ver todas as novidades da versão v1.9.3"
+              aria-label="Ver novidades da versão v1.9.3"
             >
-              v1.9.2
+              v1.9.3
             </button>
           </div>
 
@@ -1252,7 +1261,7 @@ export function DeviceDirectory({ service, onSessionExpired }: { service: Device
             Excluir dispositivo
           </h3>
           <p>
-            Tem certeza de que deseja excluir o computador <strong>{deviceToDelete.displayName}</strong> ({deviceToDelete.hostname}) da organização <em>{deviceToDelete.organizationName}</em>?
+            Tem certeza de que deseja excluir o computador <strong>{resolveCoherentDevicePresentation(deviceToDelete, getDeviceFolderName(deviceToDelete)).mainTitle}</strong> ({deviceToDelete.hostname}) da organização <em>{deviceToDelete.organizationName}</em>?
           </p>
           <p style={{ color: 'var(--text-muted)', fontSize: '0.875rem' }}>
             Esta ação removerá o computador do portal e revogará todas as suas credenciais de acesso imediatamente.

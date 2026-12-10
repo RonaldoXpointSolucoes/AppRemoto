@@ -32,12 +32,39 @@ export interface ReleaseVersion {
 
 export const PLATFORM_RELEASES: ReleaseVersion[] = [
   {
+    version: 'v1.9.3 (EXE v1.4.5)',
+    date: 'Dezembro 2026',
+    title: 'Nome Coerente na Tabela/Detalhes, Proteção Contra Nomes Genéricos e Busca Reforçada',
+    highlight:
+      'Correção definitiva da exibição de dispositivos genéricos ("SERVIDOR" / "SERVER") na visualização em Tabela e Detalhes (ex.: BURGUER PLUS - SERVIDOR), proteção na API/desduplicação para nunca bloquear ou sobrescrever nomes descritivos com nomes genéricos e busca resiliente com hífen e sinônimo SERVER/SERVIDOR.',
+    isCurrent: true,
+    items: [
+      {
+        title: 'Nome Coerente na Tabela, Detalhes, Modais e Eventos de Sessão',
+        description:
+          'A visualização em Tabela (Dispositivo), a ficha DeviceRecord/DeviceTools e o evento de sessão passaram a renderizar o mesmo título coerente com marca + função da visualização em Pastas (ex.: BURGUER PLUS - SERVIDOR), mesmo quando o cadastro bruto ou hostname for SERVIDOR/SERVER.',
+        tag: 'UI/UX',
+      },
+      {
+        title: 'Proteção Contra Bloqueio e Sobrescrita por Nomes Genéricos ([nome_editado:1])',
+        description:
+          'Instalações ou reconfigurações que enviem nomes genéricos (SERVIDOR, SERVER, CAIXA, PC, DESKTOP-...) deixam de receber [nome_editado:1] e nunca sobrescrevem nem vencem na desduplicação sobre registros com nome completo da empresa.',
+        tag: 'Segurança',
+      },
+      {
+        title: 'Busca Resiliente na API com Hífens e Sinônimo SERVER / SERVIDOR',
+        description:
+          'A pesquisa do backend passa a ignorar conectores isolados como hífen ("Burguer Plus - Servidor") e cruzar automaticamente termos SERVER/SERVIDOR no nome ou hostname.',
+        tag: 'Performance',
+      },
+    ],
+  },
+  {
     version: 'v1.9.2 (EXE v1.4.5)',
     date: 'Dezembro 2026',
     title: 'Novo Instalador Amplo High-DPI, Camuflagem do config.ini e Nome Exato no Painel',
     highlight:
       'Interface visual moderna e ultra-intuitiva no instalador Windows pedindo apenas Empresa e Nome do PC, camuflagem total dos dados do C:\\DataDivas\\config.ini na tela do cliente (mantendo o envio silencioso ao servidor) e preservação 100% fiel do nome digitado na lista de dispositivos.',
-    isCurrent: true,
     items: [
       {
         title: 'Interface Visual Ampla High-DPI & Setup Simplificado em 2 Campos (EXE v1.4.5)',

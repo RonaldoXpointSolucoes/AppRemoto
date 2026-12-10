@@ -194,7 +194,7 @@ export function AntigravityCockpit({
       const dbFallbacks = telemetry?.selfHealing?.dbFallbackActivations ?? 0;
       const recentErrors = logs.filter((l) => l.level === 'error').length;
 
-      const report = `🤖 DIAGNÓSTICO DE CAUSA-RAIZ & AUTO-CURA ANTIGRAVITY (v1.9.2):
+      const report = `🤖 DIAGNÓSTICO DE CAUSA-RAIZ & AUTO-CURA ANTIGRAVITY (v1.9.3):
 ------------------------------------------------------------------
 ✅ Motor de Auto-Cura (Self-Healing): ATIVO (${healedCount} intervenção(ões) preventiva(s) aplicada(s)).
    • Guardas órfãs purgadas automaticamente: ${guardsPurged}
@@ -226,10 +226,10 @@ export function AntigravityCockpit({
                 type="button"
                 className="text-[11px] font-mono text-cyan-400 bg-cyan-950/50 border border-cyan-800/50 px-2 py-0.5 rounded-full font-bold hover:bg-cyan-900/60 hover:border-cyan-500/60 transition-all cursor-pointer"
                 onClick={onOpenChangelog}
-                title="Clique para ver todas as novidades da versão v1.9.2"
-                aria-label="Ver novidades da versão v1.9.2"
+                title="Clique para ver todas as novidades da versão v1.9.3"
+                aria-label="Ver novidades da versão v1.9.3"
               >
-                v1.9.2
+                v1.9.3
               </button>
               <div className="cockpit-status-online">
                 <span className="cockpit-pulse-dot" />
@@ -491,7 +491,7 @@ export function AntigravityCockpit({
           <div className="card-footer-info">
             <span>
               Heap: {telemetry?.api.heapUsedMb ?? 42} MB · Heartbeat:{' '}
-              {telemetry?.api.avgHeartbeatLatencyMs ?? 14} ms · v1.9.2
+              {telemetry?.api.avgHeartbeatLatencyMs ?? 14} ms · v1.9.3
             </span>
           </div>
         </div>

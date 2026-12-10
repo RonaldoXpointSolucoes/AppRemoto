@@ -274,7 +274,7 @@ export function DeviceTools({ device, service, canConnect, canManage, isAdmin, t
   function copyFullDataDivasSummary() {
     if (!dd) return;
     const summaryLines = [
-      `📋 FICHA CADASTRAL DATADIVAS (${currentDev.displayName})`,
+      `📋 FICHA CADASTRAL DATADIVAS (${targetAlias})`,
       dd.nomeFantasia ? `Nome Fantasia: ${dd.nomeFantasia}` : '',
       dd.razaoSocial ? `Razão Social: ${dd.razaoSocial}` : '',
       dd.cnpj ? `CNPJ / CPF: ${dd.cnpj}` : '',
@@ -291,7 +291,7 @@ export function DeviceTools({ device, service, canConnect, canManage, isAdmin, t
   }
 
   return <div className="device-dialog-backdrop">
-    <div ref={panel} className="device-dialog" role="dialog" aria-modal="true" aria-label={details?.device.displayName ?? device.displayName} onKeyDown={(event) => {
+    <div ref={panel} className="device-dialog" role="dialog" aria-modal="true" aria-label={coherentPresentation.mainTitle || details?.device.displayName || device.displayName} onKeyDown={(event) => {
       if (event.key === 'Escape') { event.stopPropagation(); onClose(); }
       if (event.key === 'Tab') {
         const controls = Array.from(panel.current?.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled), textarea:not(:disabled), a[href], summary') ?? []);

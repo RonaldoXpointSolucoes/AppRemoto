@@ -3,6 +3,7 @@ import { DeviceViewSchema, extractDataDivasFromNotes, extractDeviceAccessPolicy,
 
 import type { AuthenticatedTechnician } from '../plugins/technician-auth.ts';
 import type { DeviceRecord, DeviceRepository } from '../repositories/devices.ts';
+import { isGenericOrAutoDisplayName } from './device-name-policy.ts';
 
 export function normalizeRustDeskIdKey(rawId?: string | null): string {
   if (!rawId) return '';
@@ -15,24 +16,12 @@ export function normalizeRustDeskIdKey(rawId?: string | null): string {
   return trimmed.toLowerCase();
 }
 
-function isGenericOrAutoDisplayName(name: string, rustdeskId?: string): boolean {
-  const trimmed = name.trim();
-  if (!trimmed) return true;
-  const rdDigits = (rustdeskId ?? '').replace(/\D+/g, '');
-  const nameDigits = trimmed.replace(/\D+/g, '');
-  if (rdDigits.length >= 6 && nameDigits === rdDigits) {
-    return true;
-  }
-  if (/^((DESKTOP|WIN|LAPTOP|WORKSTATION|PC|COMPUTADOR|MAQUINA)[-_\s]|[A-Z0-9À-Ú]+\s*-\s*PC$)/i.test(trimmed)) {
-    return true;
-  }
-  return false;
-}
-
 export function scoreDeviceForDeduplication(dev: DeviceView): number {
   let score = 0;
   const policy = extractDeviceAccessPolicy(dev.notes);
-  const isCustomNamed = Boolean(dev.customDisplayName || policy.customDisplayName);
+  const display = (dev.displayName || '').trim();
+  const isGeneric = isGenericOrAutoDisplayName(display, dev.rustdeskId);
+  const isCustomNamed = Boolean(dev.customDisplayName || policy.customDisplayName) && !isGeneric;
   if (isCustomNamed) {
     score += 1000;
   }
@@ -53,8 +42,7 @@ export function scoreDeviceForDeduplication(dev: DeviceView): number {
   if (dev.requiresAccessPassword || policy.requiresAccessPassword || dev.adminOnlyAccess || policy.adminOnlyAccess) {
     score += 30;
   }
-  const display = (dev.displayName || '').trim();
-  if (display && !isGenericOrAutoDisplayName(display, dev.rustdeskId)) {
+  if (display && !isGeneric) {
     score += 35;
     if (!isCustomNamed && /^[A-Z0-9À-Ú]+(?:-[A-Z0-9À-Ú]+)+$/.test(display) && display === display.toUpperCase()) {
       score += 25;
@@ -94,8 +82,12 @@ function mergeCleanNotes(primaryNotes?: string | null, secondaryNotes?: string |
 }
 
 export function mergeDuplicateDeviceViews(a: DeviceView, b: DeviceView): DeviceView {
-  const customA = Boolean(a.customDisplayName || extractDeviceAccessPolicy(a.notes).customDisplayName);
-  const customB = Boolean(b.customDisplayName || extractDeviceAccessPolicy(b.notes).customDisplayName);
+  const customA =
+    Boolean(a.customDisplayName || extractDeviceAccessPolicy(a.notes).customDisplayName) &&
+    !isGenericOrAutoDisplayName(a.displayName || '', a.rustdeskId);
+  const customB =
+    Boolean(b.customDisplayName || extractDeviceAccessPolicy(b.notes).customDisplayName) &&
+    !isGenericOrAutoDisplayName(b.displayName || '', b.rustdeskId);
   const scoreA = scoreDeviceForDeduplication(a);
   const scoreB = scoreDeviceForDeduplication(b);
   let primary = a;
@@ -179,7 +171,18 @@ export function mergeDuplicateDeviceViews(a: DeviceView, b: DeviceView): DeviceV
   const mergedPublicIp = primary.publicIp || secondary.publicIp;
   const requiresAccessPassword = Boolean(primary.requiresAccessPassword || secondary.requiresAccessPassword);
   const adminOnlyAccess = Boolean(primary.adminOnlyAccess || secondary.adminOnlyAccess);
-  const customDisplayName = Boolean(primary.customDisplayName || secondary.customDisplayName);
+  let mergedDisplayName = primary.displayName;
+  if (
+    isGenericOrAutoDisplayName(mergedDisplayName, primary.rustdeskId) &&
+    secondary.displayName &&
+    !isGenericOrAutoDisplayName(secondary.displayName, secondary.rustdeskId)
+  ) {
+    mergedDisplayName = secondary.displayName;
+  }
+  const customDisplayName = Boolean(
+    (primary.customDisplayName || secondary.customDisplayName) &&
+      !isGenericOrAutoDisplayName(mergedDisplayName, primary.rustdeskId)
+  );
   const mergedRustdeskOnline =
     primary.rustdeskOnline === true || secondary.rustdeskOnline === true
       ? true
@@ -189,6 +192,7 @@ export function mergeDuplicateDeviceViews(a: DeviceView, b: DeviceView): DeviceV
 
   return DeviceViewSchema.parse({
     ...primary,
+    displayName: mergedDisplayName,
     ...(mergedCreatedAt ? { createdAt: mergedCreatedAt } : {}),
     hostname: mergedHostname,
     osVersion: mergedOsVersion,
@@ -311,12 +315,21 @@ function matchesDeviceSearch(view: DeviceView, rawSearch?: string): boolean {
   if (!trimmed) return true;
 
   const dd = view.datadivas;
+  const rawNameSignal = `${view.displayName} ${view.hostname} ${dd?.funcao ?? ''}`;
+  const aliasFields: string[] = [];
+  if (/\bSERVER\b/i.test(rawNameSignal) && !/\bSERVIDOR\b/i.test(rawNameSignal)) {
+    aliasFields.push('SERVIDOR');
+  } else if (/\bSERVIDOR\b/i.test(rawNameSignal) && !/\bSERVER\b/i.test(rawNameSignal)) {
+    aliasFields.push('SERVER');
+  }
+
   const nameFields = [
     view.displayName,
     view.hostname,
     dd?.nomeMaq,
     dd?.windowsHostnameDesejado,
     dd?.funcao,
+    ...aliasFields,
   ].filter(Boolean) as string[];
 
   const ipFields = [
@@ -358,6 +371,10 @@ function matchesDeviceSearch(view: DeviceView, rawSearch?: string): boolean {
   const ipHaystack = normalizeSearchText(ipFields.join(' '));
   const razaoHaystack = normalizeSearchText(razaoFields.join(' '));
   const idHaystack = normalizeSearchText(idFields.join(' '));
+  const compactIdentityHaystack = [...nameFields, ...razaoFields]
+    .map((p) => normalizeSearchText(p).replace(/[^a-z0-9]+/g, ''))
+    .filter(Boolean)
+    .join(' ');
   const digitValues = allValues.map((v) => v.replace(/\D+/g, '')).filter(Boolean);
 
   const clauses = normalizeSearchText(trimmed)
@@ -370,6 +387,15 @@ function matchesDeviceSearch(view: DeviceView, rawSearch?: string): boolean {
   return clauses.some((clause) => {
     if (fullHaystack.includes(clause)) return true;
 
+    const compactClause = clause.replace(/[^a-z0-9]+/g, '');
+    if (
+      compactClause.length >= 4 &&
+      !/^\d+$/.test(compactClause) &&
+      compactIdentityHaystack.includes(compactClause)
+    ) {
+      return true;
+    }
+
     const clauseDigits = clause.replace(/\D+/g, '');
     const isNumericLike = clauseDigits.length >= 3 && /^[\d\s.:\-/]+$/.test(clause) && !clause.includes('.');
     if (
@@ -379,8 +405,11 @@ function matchesDeviceSearch(view: DeviceView, rawSearch?: string): boolean {
       return true;
     }
 
-    const tokens = clause.split(/\s+/).filter(Boolean);
-    if (tokens.length === 0) return false;
+    const tokens = clause
+      .split(/\s+/)
+      .map((t) => t.trim())
+      .filter((t) => Boolean(t) && !/^[-_/|·]+$/.test(t));
+    if (tokens.length === 0) return true;
 
     return tokens.every((tok) => {
       const colonIdx = tok.indexOf(':');

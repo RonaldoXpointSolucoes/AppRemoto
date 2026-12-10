@@ -1,5 +1,6 @@
 import type { DeviceView } from '@appremoto/contracts';
 import type { ReactNode } from 'react';
+import { resolveCoherentDevicePresentation } from './device-presentation';
 import { parseSystemInfo, resolveDeviceNetworkIps } from './system-info';
 
 export function formatLastSeen(value: string | null): string {
@@ -26,6 +27,7 @@ export function DeviceStatus({ device, state }: { device: DeviceView; state: Dev
 }
 
 export function DeviceRecord({ device, statusState, action }: { device: DeviceView; statusState: DeviceStatusState; action?: ReactNode }) {
+  const presentation = resolveCoherentDevicePresentation(device);
   const sys = parseSystemInfo(device.operatingSystem, device.osVersion);
   const { localIp, publicIp } = resolveDeviceNetworkIps(device);
   const dd = device.datadivas;
@@ -48,8 +50,8 @@ export function DeviceRecord({ device, statusState, action }: { device: DeviceVi
   }
   if (dd?.ipDataDivas) fields.push(['IP DataDivas', dd.ipDataDivas]);
   return (
-    <article className="device-record" aria-label={device.displayName}>
-      <h2 className="device-value">{device.displayName}</h2>
+    <article className="device-record" aria-label={presentation.mainTitle}>
+      <h2 className="device-value">{presentation.mainTitle}</h2>
       <dl>
         {fields.map(([label, fieldValue]) => <div key={label}><dt>{label}</dt><dd className="device-value">{fieldValue}</dd></div>)}
         <div><dt>Status</dt><dd><DeviceStatus device={device} state={statusState} /></dd></div>

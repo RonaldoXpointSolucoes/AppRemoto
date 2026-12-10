@@ -436,7 +436,7 @@ export function DiskStorageModal({ isOpen, onClose, telemetry }: DiskStorageModa
                   { name: 'Whatsmeow Engine (Go)', type: 'Worker Go', size: '~34.5 GB', desc: 'Sessões ativas WhatsApp + Mídias locais (/data/whatsmeow/media ~34 GB)' },
                   { name: 'RustDesk OSS (HBBS / HBBR)', type: 'Service', size: '~1.8 GB', desc: 'Portas 21115-21117 para conexão remota P2P' },
                   { name: 'Remote API (Fastify)', type: 'App Node.js', size: '~800 MB', desc: 'API backend, telemetria e heartbeats' },
-                  { name: 'Remote Panel (Next.js)', type: 'App React', size: '~1.5 GB', desc: 'Painel administrativo e gerência de dispositivos (v1.9.2)' },
+                  { name: 'Remote Panel (Next.js)', type: 'App React', size: '~1.5 GB', desc: 'Painel administrativo e gerência de dispositivos (v1.9.3)' },
                   { name: 'Core Business Engine', type: 'App Node.js', size: '~1.2 GB', desc: 'Microsserviço de regras corporativas' },
                   { name: 'AI Engine (Gemini & RAG)', type: 'App Python', size: '~3.5 GB', desc: 'Modelos de vetorização e análise por IA' },
                   { name: 'AppWeb Frontend', type: 'App React', size: '~1.0 GB', desc: 'Aplicação web institucional' },

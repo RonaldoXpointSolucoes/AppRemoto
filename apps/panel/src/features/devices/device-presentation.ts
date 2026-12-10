@@ -280,7 +280,7 @@ export function resolveCoherentDevicePresentation(
 
   let mainTitle = rawDisplay;
 
-  if (!isExplicitlyEdited) {
+  if (!isExplicitlyEdited || isGenericMachineOrRoleName(rawDisplay)) {
     const hyphenRoleMatch =
       !rawDisplay.includes(' - ') &&
       /^(.+?)\s*-\s*(SERVIDOR(?:\s*[-_#]?\s*\d+)?|SERVER(?:\s*[-_#]?\s*\d+)?|CAIXA(?:\s*[-_#]?\s*\d+)?|PDV(?:\s*[-_#]?\s*\d+)?|BALANCA(?:\s*[-_#]?\s*\d+)?|BALANÇA(?:\s*[-_#]?\s*\d+)?|GARCOM(?:\s*[-_#]?\s*\d+)?|GARÇOM(?:\s*[-_#]?\s*\d+)?|ESCRITORIO(?:\s*[-_#]?\s*\d+)?|COZINHA(?:\s*[-_#]?\s*\d+)?|ESTOQUE(?:\s*[-_#]?\s*\d+)?|RETAGUARDA(?:\s*[-_#]?\s*\d+)?|TOTEM(?:\s*[-_#]?\s*\d+)?|TERMINAL(?:\s*[-_#]?\s*\d+)?|DELIVERY(?:\s*[-_#]?\s*\d+)?)$/i.exec(
@@ -452,6 +452,14 @@ export function buildDeviceSearchIndex(
     )
   );
 
+  const aliasParts: string[] = [];
+  const rawNameSignal = `${presentation.mainTitle} ${dev.displayName} ${dev.hostname} ${dd?.funcao ?? ''}`;
+  if (/\bSERVER\b/i.test(rawNameSignal) && !/\bSERVIDOR\b/i.test(rawNameSignal)) {
+    aliasParts.push('SERVIDOR');
+  } else if (/\bSERVIDOR\b/i.test(rawNameSignal) && !/\bSERVER\b/i.test(rawNameSignal)) {
+    aliasParts.push('SERVER');
+  }
+
   const nameParts = [
     presentation.mainTitle,
     dev.displayName,
@@ -459,6 +467,7 @@ export function buildDeviceSearchIndex(
     dd?.nomeMaq,
     dd?.windowsHostnameDesejado,
     dd?.funcao,
+    ...aliasParts,
   ].filter(Boolean) as string[];
 
   const ipParts = [
@@ -883,6 +892,9 @@ function isGenericOrAutoDisplayName(name: string, rustdeskId?: string): boolean 
   if (rdDigits.length >= 6 && nameDigits === rdDigits) {
     return true;
   }
+  if (isGenericMachineOrRoleName(trimmed)) {
+    return true;
+  }
   if (
     /^((DESKTOP|WIN|LAPTOP|WORKSTATION|PC|COMPUTADOR|MAQUINA)[-_\s]|[A-Z0-9À-Ú]+\s*-\s*PC$)/i.test(
       trimmed
@@ -896,7 +908,10 @@ function isGenericOrAutoDisplayName(name: string, rustdeskId?: string): boolean 
 export function scoreDeviceForDeduplication(dev: DeviceView): number {
   let score = 0;
   const policy = extractDeviceAccessPolicy(dev.notes);
-  if (dev.customDisplayName || policy.customDisplayName) {
+  const display = (dev.displayName || '').trim();
+  const isGeneric = isGenericOrAutoDisplayName(display, dev.rustdeskId);
+  const isCustomNamed = Boolean(dev.customDisplayName || policy.customDisplayName) && !isGeneric;
+  if (isCustomNamed) {
     score += 1000;
   }
   if (dev.status === 'ONLINE') {
@@ -921,10 +936,9 @@ export function scoreDeviceForDeduplication(dev: DeviceView): number {
   ) {
     score += 30;
   }
-  const display = (dev.displayName || '').trim();
-  if (display && !isGenericOrAutoDisplayName(display, dev.rustdeskId)) {
+  if (display && !isGeneric) {
     score += 35;
-    if (/^[A-Z0-9À-Ú]+(?:-[A-Z0-9À-Ú]+)+$/.test(display) && display === display.toUpperCase()) {
+    if (!isCustomNamed && /^[A-Z0-9À-Ú]+(?:-[A-Z0-9À-Ú]+)+$/.test(display) && display === display.toUpperCase()) {
       score += 25;
     }
   }
@@ -990,6 +1004,15 @@ export function mergeDuplicateDeviceViews(a: DeviceView, b: DeviceView): DeviceV
   const mergedStatus: DeviceView['status'] =
     primary.status === 'ONLINE' || secondary.status === 'ONLINE' ? 'ONLINE' : primary.status;
 
+  let mergedDisplayName = primary.displayName;
+  if (
+    isGenericOrAutoDisplayName(mergedDisplayName, primary.rustdeskId) &&
+    secondary.displayName &&
+    !isGenericOrAutoDisplayName(secondary.displayName, secondary.rustdeskId)
+  ) {
+    mergedDisplayName = secondary.displayName;
+  }
+
   let mergedHostname = primary.hostname;
   if (
     (!mergedHostname || mergedHostname.trim().toUpperCase() === primary.displayName.trim().toUpperCase()) &&
@@ -1019,10 +1042,14 @@ export function mergeDuplicateDeviceViews(a: DeviceView, b: DeviceView): DeviceV
   const mergedPublicIp = primary.publicIp || secondary.publicIp;
   const requiresAccessPassword = Boolean(primary.requiresAccessPassword || secondary.requiresAccessPassword);
   const adminOnlyAccess = Boolean(primary.adminOnlyAccess || secondary.adminOnlyAccess);
-  const customDisplayName = Boolean(primary.customDisplayName || secondary.customDisplayName);
+  const customDisplayName = Boolean(
+    (primary.customDisplayName || secondary.customDisplayName) &&
+      !isGenericOrAutoDisplayName(mergedDisplayName, primary.rustdeskId)
+  );
 
   return {
     ...primary,
+    displayName: mergedDisplayName,
     ...(mergedCreatedAt ? { createdAt: mergedCreatedAt } : {}),
     hostname: mergedHostname,
     osVersion: mergedOsVersion,

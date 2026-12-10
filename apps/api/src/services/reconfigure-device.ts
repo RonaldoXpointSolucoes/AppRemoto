@@ -4,6 +4,7 @@ import { IndeterminateEnrollmentWrite, type EnrollmentData, type EnrollmentRepos
   type EnrollmentToken, type HeartbeatTokenRepository } from '../repositories/enrollment.ts';
 import type { AuditRepository, EnrollmentAudit } from '../repositories/audit.ts';
 import { hashToken } from '../security/tokens.ts';
+import { isGenericOrAutoDisplayName } from './device-name-policy.ts';
 
 interface Context {
   repo: EnrollmentRepository;
@@ -56,7 +57,11 @@ export async function reconfigureExistingDevice(c: Context): Promise<Reconfigure
       (receipt.expected_use_count as number) > token.max_uses || receipt.recovery_frozen !== false)) return deny('identity_mismatch');
   if (receipt?.status === 'committed' && receipt.token_use_consumed === true) {
     // Lost acknowledgement: confirm without renaming again or replaying secrets.
-    if (device.display_name !== request.displayName || token.use_count !== receipt.expected_use_count) return deny('already_enrolled');
+    const preservedRichName =
+      typeof device.display_name === 'string' &&
+      !isGenericOrAutoDisplayName(device.display_name, request.rustdeskId) &&
+      isGenericOrAutoDisplayName(request.displayName, request.rustdeskId);
+    if ((device.display_name !== request.displayName && !preservedRichName) || token.use_count !== receipt.expected_use_count) return deny('already_enrolled');
     await activeToken(token.use_count);
     await c.authorizeSource?.();
     return { deviceId, reconfigured: true };
@@ -84,15 +89,23 @@ export async function reconfigureExistingDevice(c: Context): Promise<Reconfigure
     // Narrow patch: identity, credentials and heartbeat data stay intact.
     const rawCurrentNotes = typeof currentDevice.notes === 'string' ? currentDevice.notes : null;
     const isGenericInstall = typeof token.generic_installer_id === 'string' && token.generic_installer_id.length > 0;
+    const existingDisplay = typeof currentDevice.display_name === 'string' ? currentDevice.display_name.trim() : '';
+    const incomingIsGeneric = isGenericOrAutoDisplayName(request.displayName, request.rustdeskId);
+    const existingIsGeneric = isGenericOrAutoDisplayName(existingDisplay, request.rustdeskId);
+    const nextDisplayName =
+      isGenericInstall && incomingIsGeneric && existingDisplay && !existingIsGeneric
+        ? existingDisplay
+        : request.displayName;
     let baseNotes: string | null = rawCurrentNotes;
     if (isGenericInstall) {
       const { datadivas: prevDd } = extractDataDivasFromNotes(rawCurrentNotes);
       const prevPolicy = extractDeviceAccessPolicy(rawCurrentNotes);
+      const shouldLockCustomName = !isGenericOrAutoDisplayName(nextDisplayName, request.rustdeskId);
       const encodedClean = encodeDeviceAccessNotes({
         folderName: prevPolicy.folderName,
         adminOnlyAccess: prevPolicy.adminOnlyAccess,
         accessPasswordHash: prevPolicy.accessPasswordHash,
-        customDisplayName: true,
+        customDisplayName: shouldLockCustomName,
         notes: prevPolicy.cleanNotes,
       });
       baseNotes = prevDd ? mergeDataDivasIntoNotes(encodedClean, prevDd) : encodedClean;
@@ -100,11 +113,11 @@ export async function reconfigureExistingDevice(c: Context): Promise<Reconfigure
     const nextNotes = request.datadivas
       ? mergeDataDivasIntoNotes(baseNotes, request.datadivas)
       : (baseNotes ?? currentDevice.notes);
-    await repo.write('devices', deviceId, { ...currentDevice, display_name: request.displayName, ...(nextNotes !== undefined ? { notes: nextNotes } : {}) }, currentDevice);
+    await repo.write('devices', deviceId, { ...currentDevice, display_name: nextDisplayName, ...(nextNotes !== undefined ? { notes: nextNotes } : {}) }, currentDevice);
     await c.audit.record(randomUUID(), { ...c.event, retry: true });
     await repo.write('enrollment_receipts', receiptId, { ...pending, status: 'committed', token_use_consumed: true }, pending);
     await activeToken(expected);
-    if ((await authorizedDevice()).display_name !== request.displayName) throw unavailable();
+    if ((await authorizedDevice()).display_name !== nextDisplayName) throw unavailable();
     await c.authorizeSource?.();
     return { deviceId, reconfigured: true };
   } catch (error) {

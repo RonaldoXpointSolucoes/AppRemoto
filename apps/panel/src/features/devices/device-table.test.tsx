@@ -1000,6 +1000,73 @@ describe('DeviceDirectory', () => {
     await screen.findAllByText('LUILSON');
     expect(screen.getByText('Sem RustDesk')).toBeInTheDocument();
   });
+
+  it('displays BURGUER PLUS - SERVIDOR in Tabela mode and keeps branded name over generic SERVIDOR duplicates even with [nome_editado:1]', async () => {
+    renderDirectory(
+      service({
+        getDevices: vi.fn().mockResolvedValue({
+          devices: [
+            device({
+              id: 'burguer-branded',
+              createdAt: '2026-10-18T16:22:28.000Z',
+              lastSeenAt: '2026-10-29T01:50:12.000Z',
+              displayName: 'BURGUER PLUS - SERVIDOR',
+              customDisplayName: true,
+              hostname: 'SERVER',
+              organizationName: 'BURGUER PLUS HAMBURGUERIA LTDA',
+              rustdeskId: '124728515',
+              status: 'OFFLINE',
+              datadivas: {
+                nomeFantasia: 'BURGUER PLUS',
+                razaoSocial: 'BURGUER PLUS HAMBURGUERIA LTDA',
+                funcao: 'SERVIDOR',
+              },
+            }),
+            device({
+              id: 'burguer-generic-online',
+              createdAt: '2026-12-10T09:00:00.000Z',
+              lastSeenAt: '2026-12-10T12:00:00.000Z',
+              displayName: 'SERVIDOR',
+              customDisplayName: true,
+              hostname: 'SERVER',
+              organizationName: 'BURGUER PLUS HAMBURGUERIA LTDA',
+              rustdeskId: '124728515',
+              status: 'ONLINE',
+              notes: '[nome_editado:1]',
+            }),
+            device({
+              id: 'other-generic-server',
+              displayName: 'SERVIDOR',
+              customDisplayName: true,
+              hostname: 'SERVER',
+              organizationName: 'OUTRA EMPRESA LTDA',
+              rustdeskId: '998877665',
+              status: 'ONLINE',
+              notes: '[nome_editado:1]',
+              datadivas: {
+                nomeFantasia: 'OUTRA EMPRESA',
+                razaoSocial: 'OUTRA EMPRESA LTDA',
+                funcao: 'SERVIDOR',
+              },
+            }),
+          ],
+          nextCursor: null,
+        }),
+      }),
+    );
+
+    const tabelaBtn = await screen.findByRole('button', { name: /Tabela/i });
+    await userEvent.click(tabelaBtn);
+
+    const table = await screen.findByRole('table', { name: 'Dispositivos remotos' });
+    await waitFor(() => {
+      expect(within(table).getByText('BURGUER PLUS - SERVIDOR')).toBeInTheDocument();
+      expect(within(table).getByText('OUTRA EMPRESA - SERVIDOR')).toBeInTheDocument();
+    });
+    expect(within(table).queryByText(/^SERVIDOR$/i)).not.toBeInTheDocument();
+    expect(within(table).getAllByText('124728515')).toHaveLength(1);
+    expect(within(table).getAllByText('ONLINE').length).toBeGreaterThanOrEqual(2);
+  });
 });
 
 

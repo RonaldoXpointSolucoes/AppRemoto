@@ -1,4 +1,5 @@
 import { reconfigureExistingDevice } from './reconfigure-device.ts';
+import { isGenericOrAutoDisplayName } from './device-name-policy.ts';
 import { randomInt, randomUUID, timingSafeEqual } from 'node:crypto';
 import { ReconfigureRequestSchema, type ReconfigureRequest, type ReconfigureResponse, EnrollRequestSchema, EnrollResponseSchema,
   GenericPasswordRequestSchema, type GenericPasswordRequest, type GenericPasswordResponse, type ConfirmGenericPasswordResponse,
@@ -206,6 +207,13 @@ export function createEnrollmentService(dependencies: EnrollmentDependencies): E
         await write('enrollment_receipts', receiptId, pending, receipt);
         const existingNotes = typeof device?.notes === 'string' ? device.notes : null;
         const isGenericInstall = typeof token.generic_installer_id === 'string' && token.generic_installer_id.length > 0;
+        const existingDisplay = typeof device?.display_name === 'string' ? device.display_name.trim() : '';
+        const incomingIsGeneric = isGenericOrAutoDisplayName(request.displayName, request.rustdeskId);
+        const existingIsGeneric = isGenericOrAutoDisplayName(existingDisplay, request.rustdeskId);
+        const nextDisplayName =
+          isGenericInstall && incomingIsGeneric && existingDisplay && !existingIsGeneric
+            ? existingDisplay
+            : request.displayName;
         let baseNotes: string | null = existingNotes;
         if (isGenericInstall) {
           const { datadivas: prevDd } = extractDataDivasFromNotes(existingNotes);
@@ -214,7 +222,7 @@ export function createEnrollmentService(dependencies: EnrollmentDependencies): E
             folderName: prevPolicy.folderName,
             adminOnlyAccess: prevPolicy.adminOnlyAccess,
             accessPasswordHash: prevPolicy.accessPasswordHash,
-            customDisplayName: true,
+            customDisplayName: !isGenericOrAutoDisplayName(nextDisplayName, request.rustdeskId),
             notes: prevPolicy.cleanNotes,
           });
           baseNotes = prevDd ? mergeDataDivasIntoNotes(encodedClean, prevDd) : encodedClean;
@@ -223,7 +231,7 @@ export function createEnrollmentService(dependencies: EnrollmentDependencies): E
           ? mergeDataDivasIntoNotes(baseNotes, request.datadivas)
           : (baseNotes ?? undefined);
         await write('devices', deviceId, { organization_id: token.organization_id, device_uuid: request.deviceUuid,
-          display_name: request.displayName, hostname: request.hostname, operating_system: request.operatingSystem,
+          display_name: nextDisplayName, hostname: request.hostname, operating_system: request.operatingSystem,
           os_version: request.osVersion, agent_version: request.agentVersion, rustdesk_id: request.rustdeskId,
           rustdesk_version: request.rustdeskVersion, enabled: true, last_seen_at: now().toISOString(), last_ip: sourceIp,
           ...(mergedNotes != null ? { notes: mergedNotes } : {}) }, device);
