@@ -63,7 +63,8 @@ import {
 
 import { AntigravityCockpit } from '../cockpit/antigravity-cockpit';
 import { TechnicianManagementView } from '../technicians/technician-management-view';
-import { buildRustDeskBulkAliasSyncPowerShellCommand } from './rustdesk-launch';
+import { detectTechnicianPlatform } from './rustdesk-launch';
+import { TechnicianPresetModal } from './technician-preset-modal';
 
 export type { DeviceDirectoryService } from './use-devices';
 
@@ -87,6 +88,7 @@ function DeviceRows({ devices, statusState, service, canConnect, canManage, isAd
           rustdeskId={device.rustdeskId}
           peerAlias={title}
           deviceDisplayName={title}
+          showFileTransferButton
           requiresAccessPassword={protection.requiresAccessPassword}
           accessPasswordHash={protection.accessPasswordHash}
           adminOnlyBlocked={adminOnlyBlocked}
@@ -171,7 +173,11 @@ export function DeviceDirectory({ service, onSessionExpired }: { service: Device
   );
   const [isAddOpen, setIsAddOpen] = useState(false);
   const [isChangelogOpen, setIsChangelogOpen] = useState(false);
-  const [copiedTechPreset, setCopiedTechPreset] = useState(false);
+  const [isTechPresetOpen, setIsTechPresetOpen] = useState(false);
+  const [isMacClient, setIsMacClient] = useState(false);
+  useEffect(() => {
+    setIsMacClient(detectTechnicianPlatform() === 'macos');
+  }, []);
   const [cnpjModalFilter, setCnpjModalFilter] = useState<string | null | undefined>(() =>
     initialChatbotCtx?.openCnpjModal && initialChatbotCtx.cnpj ? initialChatbotCtx.cnpj : undefined,
   );
@@ -305,7 +311,7 @@ export function DeviceDirectory({ service, onSessionExpired }: { service: Device
   useEffect(() => {
     emitToChatbotHost({
       type: 'XPOINT_REMOTE_READY',
-      version: 'v1.9.3',
+      version: 'v1.9.4',
       embedded: isEmbedMode,
       authenticated: true,
       activeCnpj: chatbotContextRef.current?.cnpj || null,
@@ -319,7 +325,7 @@ export function DeviceDirectory({ service, onSessionExpired }: { service: Device
       if (action.action === 'PING') {
         emitToChatbotHost({
           type: 'XPOINT_REMOTE_PONG',
-          version: 'v1.9.3',
+          version: 'v1.9.4',
           authenticated: true,
           activeCnpj: chatbotContextRef.current?.cnpj || null,
           timestamp: new Date().toISOString(),
@@ -717,17 +723,15 @@ export function DeviceDirectory({ service, onSessionExpired }: { service: Device
   const handleOpenQuickConnect = useCallback(() => setIsAddOpen(true), []);
   const handleOpenChangelog = useCallback(() => setIsChangelogOpen(true), []);
   const handleToggleSidebarCollapse = useCallback(() => setSidebarCollapsed((c) => !c), []);
-  const handleCopyTechnicianPreset = useCallback(() => {
-    const peers = query.rows.map((d) => ({
-      rustdeskId: d.rustdeskId,
-      alias: resolveCoherentDevicePresentation(d, getDeviceFolderName(d)).mainTitle,
-    }));
-    const cmd = buildRustDeskBulkAliasSyncPowerShellCommand(peers);
-    void navigator.clipboard.writeText(cmd).then(() => {
-      setCopiedTechPreset(true);
-      setTimeout(() => setCopiedTechPreset(false), 3500);
-    });
-  }, [query.rows]);
+  const handleOpenTechnicianPreset = useCallback(() => setIsTechPresetOpen(true), []);
+  const technicianPeers = useMemo(
+    () =>
+      query.rows.map((d) => ({
+        rustdeskId: d.rustdeskId,
+        alias: resolveCoherentDevicePresentation(d, getDeviceFolderName(d)).mainTitle,
+      })),
+    [query.rows]
+  );
   const logoutFnRef = useRef(handleLogout);
   logoutFnRef.current = handleLogout;
   const handleLogoutStable = useCallback(() => void logoutFnRef.current(), []);
@@ -761,10 +765,10 @@ export function DeviceDirectory({ service, onSessionExpired }: { service: Device
                 type="button"
                 className="version-badge version-badge-btn"
                 onClick={handleOpenChangelog}
-                title="Clique para ver todas as novidades da versão v1.9.3"
-                aria-label="Ver novidades da versão v1.9.3 (mobile)"
+                title="Clique para ver todas as novidades da versão v1.9.4"
+                aria-label="Ver novidades da versão v1.9.4 (mobile)"
               >
-                v1.9.3
+                v1.9.4
               </button>
             </div>
           </div>
@@ -832,10 +836,10 @@ export function DeviceDirectory({ service, onSessionExpired }: { service: Device
               type="button"
               className="version-badge version-badge-btn"
               onClick={handleOpenChangelog}
-              title="Clique para ver todas as novidades da versão v1.9.3"
-              aria-label="Ver novidades da versão v1.9.3"
+              title="Clique para ver todas as novidades da versão v1.9.4"
+              aria-label="Ver novidades da versão v1.9.4"
             >
-              v1.9.3
+              v1.9.4
             </button>
           </div>
 
@@ -915,12 +919,12 @@ export function DeviceDirectory({ service, onSessionExpired }: { service: Device
               <button
                 type="button"
                 className="tv-btn-refresh-status"
-                onClick={handleCopyTechnicianPreset}
-                title="Copiar comando PowerShell para fixar Escala Adaptada, Cursor Remoto, Sem Som, Copiar/Colar Arquivos, Apelidos e Relay Multi-Técnico neste PC"
-                aria-label="Copiar padrão técnico do RustDesk"
+                onClick={handleOpenTechnicianPreset}
+                title="Configurar automaticamente Nomes nas Abas, Transferência Segura de Arquivos e Alto Desempenho no macOS ou Windows"
+                aria-label="Configurar padrão técnico do RustDesk"
               >
-                {copiedTechPreset ? <Check size={14} className="text-emerald-400" /> : <Sliders size={14} className="text-cyan-400" />}
-                <span>{copiedTechPreset ? 'Script Copiado!' : 'Padrão Técnico'}</span>
+                <Sliders size={14} className="text-cyan-400" />
+                <span>{isMacClient ? 'Padrão Técnico (Mac)' : 'Padrão Técnico'}</span>
               </button>
             )}
 
@@ -1245,6 +1249,13 @@ export function DeviceDirectory({ service, onSessionExpired }: { service: Device
         <VersionChangelogModal
           isOpen={isChangelogOpen}
           onClose={() => setIsChangelogOpen(false)}
+        />
+
+        {/* Modal de Padrão Técnico Automático Multiplataforma (macOS & Windows) */}
+        <TechnicianPresetModal
+          isOpen={isTechPresetOpen}
+          onClose={() => setIsTechPresetOpen(false)}
+          peers={technicianPeers}
         />
 
         {deviceToDelete && (

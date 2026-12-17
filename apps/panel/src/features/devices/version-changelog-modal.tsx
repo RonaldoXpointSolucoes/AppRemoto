@@ -32,12 +32,39 @@ export interface ReleaseVersion {
 
 export const PLATFORM_RELEASES: ReleaseVersion[] = [
   {
+    version: 'v1.9.4 (EXE v1.4.5)',
+    date: 'Dezembro 2026',
+    title: 'Nomes nas Abas no macOS, Transferência Íntegra Sem Trocar Extensão e Desempenho VideoToolbox',
+    highlight:
+      'Ponte automática nativa XPointRustDeskBridge.app para macOS exibindo o nome exato do Appwrite nas abas superiores do RustDesk no Mac, correção definitiva contra troca de extensão (.textClipping/.rustdesk_uuid) e corrupção de arquivos via canal binário direto + otimização Apple VideoToolbox e Anti-App Nap.',
+    isCurrent: true,
+    items: [
+      {
+        title: 'Nomes das Conexões nas Abas do Topo no macOS (XPointRustDeskBridge.app)',
+        description:
+          'Assim como no Windows, o ambiente Mac agora conta com ponte automática invisível (LSUIElement, assinada localmente para Apple Silicon/Intel) que grava o apelido exato do Appwrite em ~/Library/Preferences/com.carriez.RustDesk/peers a cada clique em Conectar ou Arquivos.',
+        tag: 'Novo',
+      },
+      {
+        title: 'Proteção Contra Troca de Extensão e Corrupção de Arquivos no Mac + Botão "Arquivos"',
+        description:
+          'Desativa automaticamente o File-Pasteboard defeituoso do RustDesk no macOS (enable-file-copy-paste = N, causador de arquivos .textClipping, .rustdesk_uuid e 0 bytes com Handoff/Finder), mantém Cmd+C/Cmd+V de texto ativo, limpa /tmp/.rustdesk_* e adiciona botão de 1 clique para o Gerenciador de Arquivos binário direto (rustdesk://file-transfer).',
+        tag: 'Segurança',
+      },
+      {
+        title: 'Otimização Automática de Desempenho no macOS (Apple VideoToolbox + Anti-App Nap)',
+        description:
+          'Ativa aceleração por GPU VideoToolbox (enable-hwcodec = Y), Bitrate Adaptativo (enable-abr = Y), Escala Adaptada, Relay Multi-Técnico e desativa o App Nap no RustDesk (NSAppSleepDisabled = YES) para eliminar gargalos e truncamentos em segundo plano.',
+        tag: 'Performance',
+      },
+    ],
+  },
+  {
     version: 'v1.9.3 (EXE v1.4.5)',
     date: 'Dezembro 2026',
     title: 'Nome Coerente na Tabela/Detalhes, Proteção Contra Nomes Genéricos e Busca Reforçada',
     highlight:
       'Correção definitiva da exibição de dispositivos genéricos ("SERVIDOR" / "SERVER") na visualização em Tabela e Detalhes (ex.: BURGUER PLUS - SERVIDOR), proteção na API/desduplicação para nunca bloquear ou sobrescrever nomes descritivos com nomes genéricos e busca resiliente com hífen e sinônimo SERVER/SERVIDOR.',
-    isCurrent: true,
     items: [
       {
         title: 'Nome Coerente na Tabela, Detalhes, Modais e Eventos de Sessão',

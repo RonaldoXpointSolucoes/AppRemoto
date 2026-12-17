@@ -1,12 +1,12 @@
 'use client';
 
 import { verifyDeviceAccessPassword, type ConnectionEventInput, type ConnectionMode } from '@appremoto/contracts';
-import { KeyRound, Lock, MonitorUp, ShieldAlert, X } from 'lucide-react';
+import { FolderInput, KeyRound, Lock, MonitorUp, ShieldAlert, X } from 'lucide-react';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { ApiClientError } from '../../lib/api';
 import { onSessionClear, sessionEpoch } from '../auth/session-cache';
-import { ensureRustDeskLaunchFrame, launchRustDesk, manualRustDeskUri } from './rustdesk-launch';
+import { ensureRustDeskLaunchFrame, launchRustDesk, manualRustDeskUri, type RustDeskLaunchAction } from './rustdesk-launch';
 import { localEvent, safeConnectionCode, type ConnectionLogEvent } from './connection-log';
 
 export interface ConnectionService {
@@ -26,6 +26,7 @@ export function ConnectDevice({
   accessPasswordHash = null,
   adminOnlyBlocked = false,
   deviceDisplayName,
+  showFileTransferButton = false,
   onEvent,
   onHelp,
   onSessionExpired,
@@ -42,14 +43,22 @@ export function ConnectDevice({
   accessPasswordHash?: string | null;
   adminOnlyBlocked?: boolean;
   deviceDisplayName?: string;
+  showFileTransferButton?: boolean;
   onEvent?(event: ConnectionLogEvent): void;
   onHelp?(): void;
   onSessionExpired?(): void;
   onConnectStarted?(): void;
-  trigger?: (props: { connect: () => void; pending: boolean; enabled: boolean }) => React.ReactNode;
+  trigger?: (props: {
+    connect: () => void;
+    fileTransfer: () => void;
+    pending: boolean;
+    pendingAction: RustDeskLaunchAction;
+    enabled: boolean;
+  }) => React.ReactNode;
 }) {
   const client = useQueryClient();
   const [pending, setPending] = useState(false);
+  const [pendingAction, setPendingAction] = useState<RustDeskLaunchAction>('connect');
   const [message, setMessage] = useState('');
   const [retryAvailable, setRetryAvailable] = useState(false);
   const [attempt, setAttempt] = useState<Attempt>();
@@ -61,10 +70,11 @@ export function ConnectDevice({
   const [accessPasswordError, setAccessPasswordError] = useState('');
   const passwordInput = useRef<HTMLInputElement>(null);
   const verifiedCodeRef = useRef<string | undefined>(undefined);
+  const requestedActionRef = useRef<RustDeskLaunchAction>('connect');
   const lock = useRef(false);
   const active = useRef(false);
   const scope = useRef({ deviceId, epoch: sessionEpoch(client) });
-  const handoff = useRef<{ uri: string; until: number; attempt: Attempt } | undefined>(undefined);
+  const handoff = useRef<{ uri: string; action: RustDeskLaunchAction; until: number; attempt: Attempt } | undefined>(undefined);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const autoDismissTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const events = useRef(onEvent); events.current = onEvent;
@@ -117,13 +127,17 @@ export function ConnectDevice({
     setMessage('');
     setAttempt(undefined);
   }
-  function launch(current: Attempt, uri: string) {
+  function launch(current: Attempt, uri: string, action: RustDeskLaunchAction = 'connect') {
     if (!valid() || !currentEnabled.current) return;
     try {
-      launchRustDesk(uri, peerAlias); report(current, 'launch_requested');
+      launchRustDesk(uri, peerAlias, action); report(current, 'launch_requested');
       setIsErrorFeedback(false);
       onConnectStarted?.();
-      setMessage('Tentamos abrir o RustDesk neste computador do técnico. Confirme a abertura no navegador. A sessão ainda não foi confirmada.');
+      setMessage(
+        action === 'file-transfer'
+          ? 'Tentamos abrir o Gerenciador de Arquivos direto do RustDesk (transferência binária sem corrupção de extensão). Confirme a abertura no navegador.'
+          : 'Tentamos abrir o RustDesk neste computador do técnico. Confirme a abertura no navegador. A sessão ainda não foi confirmada.'
+      );
       clearTimeout(autoDismissTimer.current);
       autoDismissTimer.current = setTimeout(() => {
         if (valid()) {
@@ -137,11 +151,18 @@ export function ConnectDevice({
       setMessage('O navegador não conseguiu abrir o RustDesk. Use as instruções abaixo.');
     }
   }
-  async function executeConnect(event?: FormEvent, verifiedAccessCode?: string, forceConnect = false) {
+  async function executeConnect(
+    event?: FormEvent,
+    verifiedAccessCode?: string,
+    forceConnect = false,
+    action: RustDeskLaunchAction = requestedActionRef.current
+  ) {
     event?.preventDefault();
     if (!enabled || lock.current || !valid()) return;
     if (manual && !passwordInput.current?.value) return;
     verifiedCodeRef.current = verifiedAccessCode;
+    requestedActionRef.current = action;
+    setPendingAction(action);
     lock.current = true; clearHandoff(); setPending(true); setMessage(''); setDismissed(false); setIsErrorFeedback(false); setPeerOfflineRetry(false);
     clearTimeout(autoDismissTimer.current);
     const current: Attempt = { attemptId: crypto.randomUUID(), mode: manual ? 'manual' : 'automatic' };
@@ -159,9 +180,9 @@ export function ConnectDevice({
         if ((result.attemptId && result.attemptId !== current.attemptId) || (result.mode && result.mode !== current.mode)) throw new Error('Invalid attempt');
         let uri = manual ? manualRustDeskUri(result.launchUri, passwordInput.current?.value ?? '', peerAlias) : result.launchUri;
         clearPassword(); setAttempt(current);
-        handoff.current = { uri, until: Date.now() + handoffLifetimeMs, attempt: current };
+        handoff.current = { uri, action, until: Date.now() + handoffLifetimeMs, attempt: current };
         setRetryAvailable(true); timer.current = setTimeout(clearHandoff, handoffLifetimeMs);
-        launch(current, uri); uri = '';
+        launch(current, uri, action); uri = '';
       } finally { result.launchUri = ''; }
     } catch (error) {
       if (valid() && scope.current === expected) {
@@ -193,9 +214,10 @@ export function ConnectDevice({
       }
     } finally { if (scope.current === expected) { clearPassword(); lock.current = false; if (valid()) setPending(false); } }
   }
-  function connect(event?: FormEvent) {
+  function connect(event?: FormEvent, action: RustDeskLaunchAction = 'connect') {
     event?.preventDefault();
     if (!enabled || lock.current || !valid()) return;
+    requestedActionRef.current = action;
     if (adminOnlyBlocked) {
       setDismissed(false);
       setIsErrorFeedback(true);
@@ -208,7 +230,7 @@ export function ConnectDevice({
       setIsAccessModalOpen(true);
       return;
     }
-    void executeConnect(event);
+    void executeConnect(event, undefined, false, action);
   }
   function handleConfirmAccessPassword(e: FormEvent) {
     e.preventDefault();
@@ -224,12 +246,14 @@ export function ConnectDevice({
     setIsAccessModalOpen(false);
     setTypedAccessPassword('');
     setAccessPasswordError('');
-    void executeConnect(undefined, trimmed);
+    void executeConnect(undefined, trimmed, false, requestedActionRef.current);
   }
   function retry() {
     const prepared = handoff.current;
     // This call is synchronous within the click, preserving browser user activation.
-    if (prepared && prepared.until > Date.now() && enabled && valid()) launch(prepared.attempt, prepared.uri);
+    if (prepared && prepared.until > Date.now() && enabled && valid()) {
+      launch(prepared.attempt, prepared.uri, prepared.action);
+    }
     clearHandoff();
   }
   function operatorReport(event: 'not_opened' | 'session_confirmed' | 'session_failed') {
@@ -239,11 +263,42 @@ export function ConnectDevice({
     setMessage('Você informou o resultado desta tentativa. Consulte o diagnóstico para conferir o registro e baixar o log.');
     if (event === 'not_opened') onHelp?.();
   }
-  const defaultButton = <button type={manual ? 'submit' : 'button'} className="primary-button guide-link" disabled={!enabled || pending}
-    onClick={manual ? undefined : () => void connect()} title={!enabled ? 'Aguarde o dispositivo ficar online e a atualização terminar.' : 'Abrir RustDesk neste computador'}>
-    <MonitorUp size={18} aria-hidden="true" />{pending ? 'Abrindo…' : manual ? 'Conectar com esta senha' : 'Conectar'}
-  </button>;
-  const button = (!manual && trigger) ? trigger({ connect: () => void connect(), pending, enabled }) : defaultButton;
+  const defaultButton = (
+    <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+      <button
+        type={manual ? 'submit' : 'button'}
+        className="primary-button guide-link"
+        disabled={!enabled || pending}
+        onClick={manual ? undefined : () => void connect(undefined, 'connect')}
+        title={!enabled ? 'Aguarde o dispositivo ficar online e a atualização terminar.' : 'Abrir RustDesk neste computador'}
+      >
+        <MonitorUp size={18} aria-hidden="true" />
+        {pending && pendingAction === 'connect' ? 'Abrindo…' : manual ? 'Conectar com esta senha' : 'Conectar'}
+      </button>
+      {showFileTransferButton && !manual && (
+        <button
+          type="button"
+          className="command-button guide-link"
+          disabled={!enabled || pending}
+          onClick={() => void connect(undefined, 'file-transfer')}
+          title="Abrir Gerenciador de Arquivos direto do RustDesk (transferência binária sem alterar extensão no Mac/Windows)"
+          aria-label={`Transferir arquivos com ${deviceDisplayName || peerAlias || rustdeskId || 'computador'}`}
+        >
+          <FolderInput size={16} aria-hidden="true" />
+          {pending && pendingAction === 'file-transfer' ? 'Abrindo…' : 'Arquivos'}
+        </button>
+      )}
+    </div>
+  );
+  const button = (!manual && trigger)
+    ? trigger({
+        connect: () => void connect(undefined, 'connect'),
+        fileTransfer: () => void connect(undefined, 'file-transfer'),
+        pending,
+        pendingAction,
+        enabled,
+      })
+    : defaultButton;
   const hasFeedback = !dismissed && Boolean(message || retryAvailable || (attempt && !pending));
   return <div className="device-connect">
     {manual ? <form className="device-manual-form" onSubmit={(event) => void connect(event)} autoComplete="off">

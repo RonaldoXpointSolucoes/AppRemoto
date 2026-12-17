@@ -158,3 +158,32 @@ it('explains RUSTDESK_PEER_OFFLINE coherently and supports explicit forced launc
   await userEvent.click(screen.getByRole('button', { name: 'Não conectou (offline)' }));
   expect(f.recordConnectionEvent).toHaveBeenLastCalledWith('device-1', { attemptId: expect.any(String), mode: 'automatic', event: 'session_failed' });
 });
+
+it('launches dedicated binary file-transfer action while preserving peerAlias', async () => {
+  const client = new QueryClient();
+  const connectDevice = vi.fn().mockResolvedValueOnce({
+    launchUri: 'rustdesk://connect/124728515@179.199.142.157:21116?key=public&password=synthetic-ft',
+  });
+  render(
+    <QueryClientProvider client={client}>
+      <ConnectDevice
+        deviceId="device-ft"
+        rustdeskId="124728515"
+        peerAlias="BURGUER PLUS - SERVIDOR"
+        deviceDisplayName="BURGUER PLUS - SERVIDOR"
+        showFileTransferButton
+        enabled
+        service={{ connectDevice }}
+      />
+    </QueryClientProvider>
+  );
+
+  await userEvent.click(screen.getByRole('button', { name: 'Transferir arquivos com BURGUER PLUS - SERVIDOR' }));
+  await waitFor(() => expect(launchRustDesk).toHaveBeenCalledTimes(1));
+  expect(launchRustDesk).toHaveBeenCalledWith(
+    'rustdesk://connect/124728515@179.199.142.157:21116?key=public&password=synthetic-ft',
+    'BURGUER PLUS - SERVIDOR',
+    'file-transfer'
+  );
+  expect(screen.getByText(/Gerenciador de Arquivos direto do RustDesk/)).toBeInTheDocument();
+});

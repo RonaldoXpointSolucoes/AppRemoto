@@ -1,8 +1,12 @@
 'use client';
 
 import { Check, Copy, Sliders } from 'lucide-react';
-import { useState } from 'react';
-import { buildRustDeskTechnicianDefaultsPowerShellCommand } from '../devices/rustdesk-launch';
+import { useEffect, useState } from 'react';
+import {
+  buildRustDeskTechnicianDefaultsMacCommand,
+  buildRustDeskTechnicianDefaultsPowerShellCommand,
+  detectTechnicianPlatform,
+} from '../devices/rustdesk-launch';
 
 // Public client connection settings, verified against the running XPoint hbbs/hbbr
 // service on 2026-10-01. This is the Ed25519 PUBLIC key (32 bytes), not a secret.
@@ -14,7 +18,12 @@ const fields = [
 
 export function RustDeskServerConfig() {
   const [message, setMessage] = useState('');
-  const [copiedScript, setCopiedScript] = useState(false);
+  const [copiedScript, setCopiedScript] = useState<'macos' | 'windows' | null>(null);
+  const [isMac, setIsMac] = useState(false);
+
+  useEffect(() => {
+    setIsMac(detectTechnicianPlatform() === 'macos');
+  }, []);
 
   async function copy(label: string, value: string) {
     try {
@@ -25,14 +34,22 @@ export function RustDeskServerConfig() {
     }
   }
 
-  async function copyTechnicianScript() {
+  async function copyTechnicianScript(targetOs: 'macos' | 'windows') {
     try {
-      await navigator.clipboard.writeText(buildRustDeskTechnicianDefaultsPowerShellCommand());
-      setCopiedScript(true);
-      setMessage('Script do Técnico copiado! Cole no PowerShell deste computador para fixar servidor, Escala adaptada, cursor remoto, sem som, copiar arquivos e relay multi-técnico.');
-      setTimeout(() => setCopiedScript(false), 3500);
+      const cmd =
+        targetOs === 'macos'
+          ? buildRustDeskTechnicianDefaultsMacCommand()
+          : buildRustDeskTechnicianDefaultsPowerShellCommand();
+      await navigator.clipboard.writeText(cmd);
+      setCopiedScript(targetOs);
+      setMessage(
+        targetOs === 'macos'
+          ? 'Comando automático do Mac copiado! Abra o Terminal do Mac, cole (Cmd+V) e pressione Enter para instalar a ponte de nomes nas abas, corrigir transferência de arquivos e ativar aceleração Apple VideoToolbox.'
+          : 'Script do Técnico copiado! Cole no PowerShell deste computador para fixar servidor, Escala adaptada, cursor remoto, sem som, copiar arquivos e relay multi-técnico.'
+      );
+      setTimeout(() => setCopiedScript(null), 3500);
     } catch {
-      setMessage('Não foi possível copiar o script PowerShell automaticamente.');
+      setMessage('Não foi possível copiar o script automaticamente.');
     }
   }
 
@@ -54,10 +71,26 @@ export function RustDeskServerConfig() {
         <p id="rustdesk-api-help">Deixe este campo vazio. Não cole a URL do painel nem a API do AppRemoto.</p>
       </div>
     </div>
-    <div style={{ marginTop: 12, marginBottom: 8 }}>
-      <button type="button" className="command-button guide-link" onClick={() => void copyTechnicianScript()}>
-        {copiedScript ? <Check size={16} aria-hidden="true" /> : <Sliders size={16} aria-hidden="true" />}
-        {copiedScript ? 'Script padrão do técnico copiado!' : 'Copiar script automático do PC do Técnico (PowerShell)'}
+    <div style={{ marginTop: 12, marginBottom: 8, display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+      <button type="button" className="command-button guide-link" onClick={() => void copyTechnicianScript(isMac ? 'macos' : 'windows')}>
+        {copiedScript === (isMac ? 'macos' : 'windows') ? <Check size={16} aria-hidden="true" /> : <Sliders size={16} aria-hidden="true" />}
+        {isMac
+          ? copiedScript === 'macos'
+            ? 'Comando padrão do Mac copiado!'
+            : 'Copiar comando automático do Mac (Terminal)'
+          : copiedScript === 'windows'
+            ? 'Script padrão do técnico copiado!'
+            : 'Copiar script automático do PC do Técnico (PowerShell)'}
+      </button>
+      <button type="button" className="command-button guide-link" onClick={() => void copyTechnicianScript(isMac ? 'windows' : 'macos')}>
+        {copiedScript === (isMac ? 'windows' : 'macos') ? <Check size={16} aria-hidden="true" /> : <Sliders size={16} aria-hidden="true" />}
+        {isMac
+          ? copiedScript === 'windows'
+            ? 'Script Windows copiado!'
+            : 'Copiar script Windows (PowerShell)'
+          : copiedScript === 'macos'
+            ? 'Comando Mac copiado!'
+            : 'Copiar comando automático para Mac (Terminal)'}
       </button>
     </div>
     <p className="rustdesk-copy-status" role="status">{message}</p>

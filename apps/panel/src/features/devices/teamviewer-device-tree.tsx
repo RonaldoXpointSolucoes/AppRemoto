@@ -5,6 +5,7 @@ import { mergeDataDivasIntoNotes, type DeviceView, type SafeRemoteCommandAction 
 import {
   Clock,
   Folder,
+  FolderInput,
   Laptop,
   Monitor,
   MoreVertical,
@@ -401,36 +402,56 @@ const MemoizedDeviceRowContent = memo(function DeviceRowContent({
               onHelp={() => actionsRef.current.onDetails(dev)}
               onSessionExpired={actionsRef.current.onSessionExpired}
               onConnectStarted={() => actionsRef.current.onSessionStarted?.(dev)}
-              trigger={({ connect, pending, enabled }) => (
-                <button
-                  type="button"
-                  className={`tv-btn-connect-tv ${isOnline ? 'online' : 'offline'}`}
-                  disabled={!enabled || pending}
-                  onClick={connect}
-                  title={
-                    adminOnlyBlocked
-                      ? 'Acesso restrito somente a Administradores'
-                      : !enabled
-                        ? 'Aguarde o dispositivo ficar online'
-                        : protection.requiresAccessPassword
-                          ? `Conectar a ${dev.displayName} (exige Senha de Acesso)`
-                          : `Conectar a ${dev.displayName}`
-                  }
-                  aria-label={`Conectar a ${dev.displayName}`}
-                >
-                  {pending ? (
-                    <Loader2 size={18} className="animate-spin text-primary" />
-                  ) : adminOnlyBlocked ? (
-                    <ShieldAlert size={16} className="text-rose-400" />
-                  ) : protection.requiresAccessPassword ? (
-                    <KeyRound size={16} className="text-amber-400" />
-                  ) : (
-                    <ArrowLeftRight size={18} className="tv-connect-arrows" />
-                  )}
-                  <span className="tv-connect-label">
-                    {adminOnlyBlocked ? 'Só Admin' : 'Conectar'}
-                  </span>
-                </button>
+              trigger={({ connect, fileTransfer, pending, pendingAction, enabled }) => (
+                <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                  <button
+                    type="button"
+                    className={`tv-btn-connect-tv ${isOnline ? 'online' : 'offline'}`}
+                    disabled={!enabled || pending}
+                    onClick={connect}
+                    title={
+                      adminOnlyBlocked
+                        ? 'Acesso restrito somente a Administradores'
+                        : !enabled
+                          ? 'Aguarde o dispositivo ficar online'
+                          : protection.requiresAccessPassword
+                            ? `Conectar a ${presentation.mainTitle} (exige Senha de Acesso)`
+                            : `Conectar a ${presentation.mainTitle}`
+                    }
+                    aria-label={`Conectar a ${dev.displayName}`}
+                  >
+                    {pending && pendingAction === 'connect' ? (
+                      <Loader2 size={18} className="animate-spin text-primary" />
+                    ) : adminOnlyBlocked ? (
+                      <ShieldAlert size={16} className="text-rose-400" />
+                    ) : protection.requiresAccessPassword ? (
+                      <KeyRound size={16} className="text-amber-400" />
+                    ) : (
+                      <ArrowLeftRight size={18} className="tv-connect-arrows" />
+                    )}
+                    <span className="tv-connect-label">
+                      {adminOnlyBlocked ? 'Só Admin' : 'Conectar'}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    className="tv-icon-action-btn"
+                    disabled={!enabled || pending}
+                    onClick={fileTransfer}
+                    title={
+                      !enabled
+                        ? 'Aguarde o dispositivo ficar online para transferir arquivos'
+                        : `Transferir arquivos direto com ${presentation.mainTitle} (canal binário sem corromper extensão no Mac/Windows)`
+                    }
+                    aria-label={`Transferir arquivos com ${dev.displayName}`}
+                  >
+                    {pending && pendingAction === 'file-transfer' ? (
+                      <Loader2 size={14} className="animate-spin text-cyan-400" />
+                    ) : (
+                      <FolderInput size={14} />
+                    )}
+                  </button>
+                </div>
               )}
             />
           )}

@@ -8,7 +8,12 @@ import { onSessionClear, sessionEpoch } from '../auth/session-cache';
 import { ApiClientError } from '../../lib/api';
 import { RustDeskServerConfig } from '../setup/rustdesk-server-config';
 import { ConnectDevice } from './connect-device';
-import { buildRustDeskPeerAliasPowerShellCommand, probeRustDeskApp } from './rustdesk-launch';
+import {
+  buildRustDeskPeerAliasMacCommand,
+  buildRustDeskPeerAliasPowerShellCommand,
+  detectTechnicianPlatform,
+  probeRustDeskApp,
+} from './rustdesk-launch';
 import { downloadConnectionLog, localEvent, stageLabels, type ConnectionLogEvent } from './connection-log';
 import type { DeviceDirectoryService } from './use-devices';
 import { formatLastSeen } from './device-record';
@@ -157,7 +162,13 @@ export function DeviceTools({ device, service, canConnect, canManage, isAdmin, t
   const currentDev = details?.device ?? device;
   const coherentPresentation = resolveCoherentDevicePresentation(currentDev);
   const targetAlias = coherentPresentation.mainTitle || currentDev.displayName || currentDev.hostname || 'SERVIDOR';
-  const rustdeskAliasCommand = buildRustDeskPeerAliasPowerShellCommand(currentDev.rustdeskId, targetAlias);
+  const [presetOs, setPresetOs] = useState<'macos' | 'windows'>(() =>
+    detectTechnicianPlatform() === 'macos' ? 'macos' : 'windows'
+  );
+  const rustdeskAliasCommand =
+    presetOs === 'macos'
+      ? buildRustDeskPeerAliasMacCommand(currentDev.rustdeskId, targetAlias)
+      : buildRustDeskPeerAliasPowerShellCommand(currentDev.rustdeskId, targetAlias);
 
   function copyAliasCommand() {
     void navigator.clipboard.writeText(rustdeskAliasCommand).then(() => {
@@ -536,19 +547,75 @@ export function DeviceTools({ device, service, canConnect, canManage, isAdmin, t
         {probe && <p role="status">{probe}</p>}
 
         <div className="rustdesk-alias-box">
-          <h4>Padrão Técnico + Apelido nas Abas ({targetAlias})</h4>
-          <p>
-            Execute este comando PowerShell uma vez para gravar o apelido <strong>{targetAlias}</strong> e travar as 4 opções de exibição (<code>RustDesk_default.toml</code> + todos os perfis salvos):
-          </p>
-          <ol className="connection-checklist" style={{ margin: '4px 0', paddingLeft: '20px' }}>
-            <li>Fixa <strong>Escala adaptada</strong>, <strong>Mostrar cursor remoto</strong>, <strong>Desativar som</strong> e <strong>Copiar/colar arquivos</strong> para futuras e atuais conexões.</li>
-            <li>Ativa <strong>Relay automático (force-always-relay)</strong> em <code>RustDesk2.toml</code> para múltiplos técnicos conectarem juntos sem queda por colisão de NAT.</li>
-          </ol>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+            <h4 style={{ margin: 0 }}>Padrão Técnico + Apelido nas Abas ({targetAlias})</h4>
+            <div style={{ display: 'inline-flex', gap: 4 }}>
+              <button
+                type="button"
+                className="command-button"
+                aria-pressed={presetOs === 'macos'}
+                onClick={() => {
+                  setPresetOs('macos');
+                  setCopiedCommand(false);
+                }}
+                style={{
+                  fontSize: '0.75rem',
+                  padding: '3px 9px',
+                  borderColor: presetOs === 'macos' ? 'rgba(34,211,238,0.6)' : undefined,
+                }}
+              >
+                macOS
+              </button>
+              <button
+                type="button"
+                className="command-button"
+                aria-pressed={presetOs === 'windows'}
+                onClick={() => {
+                  setPresetOs('windows');
+                  setCopiedCommand(false);
+                }}
+                style={{
+                  fontSize: '0.75rem',
+                  padding: '3px 9px',
+                  borderColor: presetOs === 'windows' ? 'rgba(34,211,238,0.6)' : undefined,
+                }}
+              >
+                Windows
+              </button>
+            </div>
+          </div>
+          {presetOs === 'macos' ? (
+            <>
+              <p>
+                Execute este comando automático no <strong>Terminal do Mac</strong> uma vez para instalar a ponte de abas{' '}
+                <code>XPointRustDeskBridge.app</code>, gravar o apelido <strong>{targetAlias}</strong>, evitar troca de extensão/corrupção de arquivos e ativar aceleração de GPU Apple VideoToolbox:
+              </p>
+              <ol className="connection-checklist" style={{ margin: '4px 0', paddingLeft: '20px' }}>
+                <li>Exibe automaticamente o nome do Appwrite na aba superior do RustDesk no Mac a cada clique em <strong>Conectar</strong> ou <strong>Arquivos</strong>.</li>
+                <li>Desativa o <em>File-Pasteboard</em> defeituoso do macOS (que cria arquivos <code>.textClipping</code> / <code>.rustdesk_uuid</code> / 0 bytes), mantendo o <code>Cmd+C</code>/<code>Cmd+V</code> de texto ativo e o canal binário direto.</li>
+                <li>Ativa GPU <strong>VideoToolbox</strong> (<code>enable-hwcodec</code>), Bitrate Adaptativo, Relay Multi-Técnico e desativa o <strong>App Nap</strong> no RustDesk.</li>
+              </ol>
+            </>
+          ) : (
+            <>
+              <p>
+                Execute este comando PowerShell uma vez para gravar o apelido <strong>{targetAlias}</strong> e travar as 4 opções de exibição (<code>RustDesk_default.toml</code> + todos os perfis salvos):
+              </p>
+              <ol className="connection-checklist" style={{ margin: '4px 0', paddingLeft: '20px' }}>
+                <li>Fixa <strong>Escala adaptada</strong>, <strong>Mostrar cursor remoto</strong>, <strong>Desativar som</strong> e <strong>Copiar/colar arquivos</strong> para futuras e atuais conexões.</li>
+                <li>Ativa <strong>Relay automático (force-always-relay)</strong> em <code>RustDesk2.toml</code> para múltiplos técnicos conectarem juntos sem queda por colisão de NAT.</li>
+              </ol>
+            </>
+          )}
           <div className="rustdesk-alias-code-wrap">
             <code className="rustdesk-alias-code">{rustdeskAliasCommand}</code>
             <div className="device-inline-actions">
               <button type="button" className="command-button" onClick={copyAliasCommand}>
-                {copiedCommand ? <><Check size={16} aria-hidden="true" /> Comando copiado!</> : <><Copy size={16} aria-hidden="true" /> Copiar comando PowerShell</>}
+                {copiedCommand ? (
+                  <><Check size={16} aria-hidden="true" /> Comando copiado!</>
+                ) : (
+                  <><Copy size={16} aria-hidden="true" /> {presetOs === 'macos' ? 'Copiar comando automático (Mac)' : 'Copiar comando PowerShell'}</>
+                )}
               </button>
               {copiedCommand && <span className="copy-feedback-badge">Copiado para a área de transferência!</span>}
             </div>
